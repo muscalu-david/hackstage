@@ -13,9 +13,13 @@ export default function Header({
   title,
   mode,
   savedCount = 0,
-  isSaved = false,
+  hasContent = false,
+  hasUnsaved = false,
+  saving = false,
   onSelectStep,
   onRenameTitle,
+  onSaveDraft,
+  onDiscardDraft,
   onOpenArchive,
   onSample,
   busy,
@@ -62,7 +66,11 @@ export default function Header({
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span className="lbl">Proiect</span>
-            {isSaved && <span className="saved-dot">Salvat ✓</span>}
+            {hasContent && (
+              <span className={hasUnsaved ? 'unsaved-dot' : 'saved-dot'}>
+                {hasUnsaved ? 'Nesalvat ●' : 'Salvat ✓'}
+              </span>
+            )}
           </div>
           {editing ? (
             <input
@@ -124,20 +132,43 @@ export default function Header({
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {hasContent && (
+            <>
+              <button
+                type="button"
+                className={`btn small ${hasUnsaved ? 'primary' : ''}`}
+                onClick={onSaveDraft}
+                disabled={busy || saving}
+                title="Salvează întregul proiect (audio + videoclipuri + analiză + variante) în Arhivă"
+              >
+                {saving ? 'Se salvează…' : hasUnsaved ? 'Salvează draft' : 'Salvat ✓'}
+              </button>
+              <button
+                type="button"
+                className="btn small danger"
+                onClick={onDiscardDraft}
+                disabled={busy || saving}
+                title="Renunță la draft-ul curent fără a-l salva în Arhivă"
+              >
+                Discard
+              </button>
+            </>
+          )}
+
           <button
             type="button"
-            className="btn archive-btn"
+            className="btn small archive-btn"
             onClick={onOpenArchive}
             title="Deschide proiectele salvate"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M3 7h18M5 7v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 11h6M2 4h20v3H2z" />
             </svg>
             Arhivă{savedCount > 0 ? ` (${savedCount})` : ''}
           </button>
 
-          <button type="button" className="btn" onClick={onSample} disabled={busy}>
-            Load sample project
+          <button type="button" className="btn small" onClick={onSample} disabled={busy}>
+            Sample
           </button>
         </div>
       </div>

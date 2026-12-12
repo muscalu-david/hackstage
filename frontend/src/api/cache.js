@@ -175,6 +175,8 @@ export function summarizeRecord(r) {
     apiMode: r.apiMode || 'mock',
     source: r.source || (r.liveProjectId ? 'server' : 'local'),
     masterName: r.masterName || '',
+    hasMasterFile: Boolean(r.masterFile || r.masterName),
+    storedMediaCount: (r.clipFiles?.length || 0) + (r.masterFile ? 1 : 0),
     clipCount: r.clipCount || 0,
     variantCount: r.variantCount || 0,
     bpm: r.bpm || null,

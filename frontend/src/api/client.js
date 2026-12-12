@@ -382,6 +382,25 @@ export async function deleteProject(projectId) {
 }
 
 /**
+ * Fetches a media file served under /files/... (or blob:) as a real File object so a saved
+ * project archive can bundle all of its videos and audio locally.
+ * @param {string | null | undefined} url
+ * @param {string} filename
+ * @returns {Promise<File | null>}
+ */
+export async function fetchMediaAsFile(url, filename) {
+  if (!url) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return new File([blob], filename || 'media', { type: blob.type || undefined });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Fetches current project state from GET /api/projects/{id}.
  * @param {string} projectId
  * @param {AbortSignal} [signal]

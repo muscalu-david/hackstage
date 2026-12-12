@@ -12,11 +12,14 @@ export default function UploadZone({
   stagedMaster,
   stagedClips = [],
   hasDirtyStaged = false,
+  hasUnsaved = false,
+  saving = false,
   progress,
   onFiles,
   onAnalyzeStaged,
   onRemoveStagedClip,
-  onClearArchive,
+  onSaveDraft,
+  onDiscardDraft,
   onSample,
 }) {
   const [over, setOver] = useState(false);
@@ -67,16 +70,31 @@ export default function UploadZone({
             </span>
           )}
         </div>
-        {hasAnyArchive && onClearArchive && (
-          <button
-            type="button"
-            className="btn small"
-            onClick={onClearArchive}
-            disabled={!!progress}
-            title="Șterge fișierele salvate din cache"
-          >
-            Golește
-          </button>
+        {hasAnyArchive && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {onSaveDraft && (
+              <button
+                type="button"
+                className={`btn small ${hasUnsaved ? 'primary' : ''}`}
+                onClick={onSaveDraft}
+                disabled={!!progress || saving}
+                title="Salvează toate videoclipurile și audio-ul ca proiect în Arhivă"
+              >
+                {saving ? 'Se salvează…' : hasUnsaved ? 'Salvează draft' : 'Salvat ✓'}
+              </button>
+            )}
+            {onDiscardDraft && (
+              <button
+                type="button"
+                className="btn small danger"
+                onClick={onDiscardDraft}
+                disabled={!!progress || saving}
+                title="Renunță fără a salva proiectul curent"
+              >
+                Renunță fără salvare
+              </button>
+            )}
+          </div>
         )}
       </div>
 

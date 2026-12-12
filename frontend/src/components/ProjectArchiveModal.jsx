@@ -19,12 +19,15 @@ export default function ProjectArchiveModal({
   open,
   projects,
   activeKey,
-  canSaveCurrent,
+  hasContent,
+  hasUnsaved,
+  saving,
   busy,
   onClose,
   onOpenProject,
   onRenameProject,
-  onSaveCurrent,
+  onSaveDraft,
+  onDiscardDraft,
   onNewProject,
   onDeleteProject,
 }) {
@@ -65,7 +68,7 @@ export default function ProjectArchiveModal({
             <span className="chip">{projects.length}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button type="button" className="btn primary small" onClick={onNewProject} disabled={busy}>
+            <button type="button" className="btn primary small" onClick={onNewProject} disabled={busy || saving}>
               + Proiect nou
             </button>
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Închide">
@@ -75,20 +78,28 @@ export default function ProjectArchiveModal({
         </div>
 
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Fiecare proiect complet — Arhivă (master + clipuri), Analiză (hook & waveform) și Variante — se salvează automat aici (pe server în <code>data/projects/</code> și local în browser).
+          Fiecare proiect păstrează toate videoclipurile, audio-ul master, analiza și variantele. Apasă <strong>Deschide</strong> ca să le tragi automat în arhiva actuală.
         </p>
 
-        {canSaveCurrent && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="button" className="btn small" onClick={onSaveCurrent} disabled={busy}>
-              Salvează snapshot proiect curent
-            </button>
+        {hasContent && hasUnsaved && (
+          <div className="unsaved-banner">
+            <div style={{ fontSize: 13 }}>
+              <strong>Draft nesalvat</strong> în spațiul curent. Vrei să-l salvezi înainte să schimbi proiectul?
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn primary small" onClick={onSaveDraft} disabled={busy || saving}>
+                {saving ? 'Se salvează…' : 'Salvează draft'}
+              </button>
+              <button type="button" className="btn small danger" onClick={onDiscardDraft} disabled={busy || saving}>
+                Discard without saving
+              </button>
+            </div>
           </div>
         )}
 
         {projects.length === 0 ? (
           <div className="box muted" style={{ textAlign: 'center', padding: '28px 16px' }}>
-            Nu ai încă proiecte salvate. Încarcă masterul și clipurile tale (sau rulează un sample) și întregul proiect va fi păstrat aici.
+            Nu ai încă proiecte salvate. Încarcă videoclipurile + audio-ul și apasă <strong>Salvează draft</strong> ca să păstrezi proiectul aici.
           </div>
         ) : (
           <div className="archive-list">
@@ -142,7 +153,8 @@ export default function ProjectArchiveModal({
 
                     <div className="chips" style={{ marginTop: 8, gap: 6 }}>
                       <span className="chip subtle">
-                        Arhivă: {p.clipCount} {p.clipCount === 1 ? 'clip' : 'clipuri'}
+                        {p.clipCount} {p.clipCount === 1 ? 'video' : 'videoclipuri'}
+                        {p.masterName ? ' · 1 audio' : ''}
                       </span>
                       <span className={`chip ${p.hasAnalysis ? 'on' : 'subtle'}`}>
                         {p.hasAnalysis
@@ -166,15 +178,16 @@ export default function ProjectArchiveModal({
                     <button
                       type="button"
                       className={`btn small ${isCurrent ? '' : 'primary'}`}
-                      disabled={busy || isCurrent}
+                      disabled={busy || saving}
                       onClick={() => onOpenProject(p)}
+                      title="Încarcă toate videoclipurile, audio-ul, analiza și variantele în arhiva actuală"
                     >
-                      {isCurrent ? 'Deschis' : 'Deschide'}
+                      {isCurrent ? 'Reîncarcă' : 'Deschide'}
                     </button>
                     <button
                       type="button"
                       className="icon-btn"
-                      disabled={busy}
+                      disabled={busy || saving}
                       onClick={() => onDeleteProject(p)}
                       aria-label={`Șterge ${p.title}`}
                       title="Șterge proiectul"

@@ -40,6 +40,32 @@ function makeArchiveKey() {
   return `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * Ensures we have real File objects for the master audio and all video clips
+ * (pulling any missing ones from /files/... when available).
+ */
+async function collectAllProjectMediaFiles(proj, currentMaster, currentClips) {
+  let masterFile = currentMaster || null;
+  if (!masterFile && proj?.master?.url) {
+    masterFile = await api.fetchMediaAsFile(proj.master.url, proj.master.name || 'master.wav');
+  }
+
+  const clipList = [...(currentClips || [])];
+  const existingNames = new Set(clipList.map((f) => f.name));
+  const missingServerClips = (proj?.clips || []).filter((c) => c.url && !existingNames.has(c.name));
+
+  if (missingServerClips.length > 0) {
+    const fetched = await Promise.all(
+      missingServerClips.map((c) => api.fetchMediaAsFile(c.url, c.name))
+    );
+    for (const f of fetched) {
+      if (f) clipList.push(f);
+    }
+  }
+
+  return { masterFile, clipFiles: clipList };
+}
+
 export default function App() {
   const [activeStep, setActiveStep] = useState(1); // 1 | 2 | 3 | 4 | 'all'
   const [archiveKey, setArchiveKey] = useState(null);
@@ -47,6 +73,8 @@ export default function App() {
   const [projectTitle, setProjectTitle] = useState('');
   const [savedProjects, setSavedProjects] = useState([]);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [hasUnsaved, setHasUnsaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const [project, setProject] = useState(null);
   const [stagedMaster, setStagedMaster] = useState(null);
@@ -73,7 +101,7 @@ export default function App() {
   const notify = (msg) => {
     setToast(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 2800);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
   };
 
   const refreshSavedProjects = useCallback(async () => {
@@ -90,9 +118,14 @@ export default function App() {
     };
   }, []);
 
-  const applyRestoredState = useCallback((rec, liveProj = null) => {
-    const masterFile = rec?.masterFile || null;
-    const clipFiles = Array.isArray(rec?.clipFiles) ? rec.clipFiles : [];
+  const applyRestoredState = useCallback((rec, liveProj = null, overrideMedia = null) => {
+    const masterFile = overrideMedia ? overrideMedia.masterFile : rec?.masterFile || null;
+    const clipFiles = overrideMedia
+      ? overrideMedia.clipFiles
+      : Array.isArray(rec?.clipFiles)
+        ? rec.clipFiles
+        : [];
+
     setStagedMaster(masterFile);
     setStagedClips(clipFiles);
     setHasDirtyStaged(false);
@@ -101,13 +134,14 @@ export default function App() {
     setGeneratePrefs({ ...DEFAULT_GENERATE_PREFS, ...(rec?.generatePrefs || {}) });
 
     if (liveProj) {
+      const rehydratedLive = rehydrateMediaUrls(liveProj, liveProj.variants || [], masterFile, clipFiles);
       setApiMode('live');
-      setProject(liveProj);
+      setProject(rehydratedLive.project);
       setProjectTitle(liveProj.title || rec?.title || liveProj.master?.name || '');
       const restoredHookId = rec?.hookId || liveProj.analysis?.hooks?.[0]?.id || 'h1';
       setHookId(restoredHookId);
       setManualHook(rec?.manualHook || null);
-      const nextVariants = liveProj.variants || [];
+      const nextVariants = rehydratedLive.variants;
       setVariants(nextVariants);
       const picked =
         (rec?.selectedVariantId && nextVariants.find((v) => v.id === rec.selectedVariantId)) ||
@@ -131,51 +165,39 @@ export default function App() {
     setSelectedVariant(picked);
   }, []);
 
-  // Restore saved projects (backend disk + local IndexedDB) and active workspace on startup
+  // Restore saved projects list + active workspace draft on startup
   useEffect(() => {
     let cancelled = false;
     async function restore() {
-      const [cached, mergedHistory] = await Promise.all([loadArchiveCache(), refreshSavedProjects()]);
+      const [cached, history] = await Promise.all([loadArchiveCache(), refreshSavedProjects()]);
       if (cancelled) return;
       hydratedRef.current = true;
 
-      if (cached) {
-        const key = cached.archiveKey || (cached.liveProjectId ? `live_${cached.liveProjectId}` : makeArchiveKey());
-        setArchiveKey(key);
-        if (cached.activeStep) setActiveStep(cached.activeStep);
+      if (!cached) return;
 
-        if (cached.liveProjectId) {
-          try {
-            const liveProj = await api.getProject(cached.liveProjectId);
-            if (cancelled) return;
-            applyRestoredState(cached, liveProj);
-            notify(`Proiectul „${liveProj.title}” a fost restaurat`);
-            return;
-          } catch {
-            // Backend offline or project removed — fall back to IndexedDB snapshot
-          }
-        }
+      const key = cached.archiveKey || (cached.liveProjectId ? `live_${cached.liveProjectId}` : makeArchiveKey());
+      setArchiveKey(key);
+      if (cached.activeStep) setActiveStep(cached.activeStep);
+      const isAlreadySaved = history.some((p) => p.archiveKey === key);
+      setHasUnsaved(!isAlreadySaved);
 
-        applyRestoredState(cached, null);
-        if (cached.project || cached.masterFile || cached.clipFiles?.length) {
-          notify('Întregul proiect a fost restaurat din cache');
+      if (cached.liveProjectId) {
+        try {
+          const liveProj = await api.getProject(cached.liveProjectId);
+          if (cancelled) return;
+          const media = await collectAllProjectMediaFiles(liveProj, cached.masterFile, cached.clipFiles);
+          if (cancelled) return;
+          applyRestoredState(cached, liveProj, media);
+          notify(`Proiectul „${liveProj.title}” a fost restaurat`);
+          return;
+        } catch {
+          // Backend offline — fall back to IndexedDB snapshot
         }
-        return;
       }
 
-      // If browser cache is empty but backend already has a saved project on disk (e.g. data/projects/<id>),
-      // auto-load the newest complete server project so the user sees their saved project immediately!
-      const newestServer = mergedHistory.find((p) => p.source === 'server' && p.liveProjectId);
-      if (newestServer) {
-        try {
-          const liveProj = await api.getProject(newestServer.liveProjectId);
-          if (cancelled) return;
-          setArchiveKey(newestServer.archiveKey);
-          applyRestoredState({ isSample: false }, liveProj);
-          notify(`Proiect salvat încărcat de pe server: „${liveProj.title}”`);
-        } catch {
-          // ignore if server became unavailable
-        }
+      applyRestoredState(cached, null);
+      if (cached.project || cached.masterFile || cached.clipFiles?.length) {
+        notify('Spațiul de lucru a fost restaurat din cache');
       }
     }
     restore();
@@ -195,21 +217,21 @@ export default function App() {
     projectTitle ||
     project?.title ||
     stagedMaster?.name?.replace(/\.[^.]+$/, '') ||
-    '';
+    (stagedClips.length > 0 ? `Draft (${stagedClips.length} clipuri)` : '');
 
   const hasContent = Boolean(project || stagedMaster || stagedClips.length > 0);
 
-  // Auto-persist ENTIRE project (Archive + Analysis + Variants + Insights) on every change
+  // Keep active session draft in IndexedDB so F5 doesn't wipe work-in-progress.
+  // Does NOT overwrite savedProjects history until the user explicitly clicks "Salvează draft"!
   useEffect(() => {
     if (!hydratedRef.current || !hasContent) return;
-
     const key = archiveKey || (apiMode === 'live' && project?.id ? `live_${project.id}` : makeArchiveKey());
     if (key !== archiveKey) {
       setArchiveKey(key);
       return;
     }
 
-    const payload = {
+    saveArchiveCache({
       archiveKey: key,
       title: effectiveTitle,
       isSample: isSampleProject,
@@ -225,15 +247,6 @@ export default function App() {
       generatePrefs,
       insightsDone,
       activeStep,
-    };
-
-    saveArchiveCache(payload);
-    saveProjectToHistory(payload).then((summary) => {
-      if (!summary) return;
-      setSavedProjects((cur) => {
-        const rest = cur.filter((item) => item.archiveKey !== summary.archiveKey);
-        return [summary, ...rest].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-      });
     });
   }, [
     archiveKey,
@@ -253,6 +266,26 @@ export default function App() {
     activeStep,
   ]);
 
+  const resetActiveWorkspace = useCallback(async () => {
+    if (abortRef.current) abortRef.current.abort();
+    setProgress(null);
+    setProject(null);
+    setProjectTitle('');
+    setStagedMaster(null);
+    setStagedClips([]);
+    setHasDirtyStaged(false);
+    setVariants([]);
+    setSelectedVariant(null);
+    setManualHook(null);
+    setInsightsDone(false);
+    setArchiveKey(null);
+    setIsSampleProject(false);
+    setHasUnsaved(false);
+    setGeneratePrefs(DEFAULT_GENERATE_PREFS);
+    setError(null);
+    await clearArchiveCache();
+  }, []);
+
   async function runPipeline(files, { freshArchiveKey = false, sample = false } = {}) {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
@@ -260,6 +293,7 @@ export default function App() {
 
     if (freshArchiveKey) setArchiveKey(makeArchiveKey());
     setIsSampleProject(sample);
+    setHasUnsaved(true);
 
     setError(null);
     setVariants([]);
@@ -310,7 +344,8 @@ export default function App() {
         setSelectedVariant(analyzed.variants[0]);
       }
       setProgress(null);
-      notify('Analiză gata — proiectul complet a fost salvat');
+      setHasUnsaved(true);
+      notify('Analiză gata — apasă „Salvează draft” ca să păstrezi proiectul în Arhivă');
       return analyzed;
     } catch (err) {
       if (err.name === 'AbortError') return null;
@@ -320,7 +355,7 @@ export default function App() {
     }
   }
 
-  // Incremental file upload: keeps previously added videos & master in cache instead of discarding them.
+  // Incremental file upload: keeps previously added videos & master in current archive
   async function handleAddFiles(files) {
     setError(null);
     const audioFiles = files.filter(isAudioFile);
@@ -333,6 +368,7 @@ export default function App() {
 
     if (!archiveKey) setArchiveKey(makeArchiveKey());
     setIsSampleProject(false);
+    setHasUnsaved(true);
 
     const nextMaster = audioFiles[0] || stagedMaster;
     const nextClips = videoFiles.length ? mergeClips(stagedClips, videoFiles) : stagedClips;
@@ -345,12 +381,12 @@ export default function App() {
 
     if (!nextMaster) {
       setHasDirtyStaged(true);
-      notify(`${nextClips.length} ${nextClips.length === 1 ? 'clip salvat' : 'clipuri salvate'} în proiect — adaugă masterul audio`);
+      notify(`${nextClips.length} ${nextClips.length === 1 ? 'clip adăugat' : 'clipuri adăugate'} — adaugă masterul audio sau salvează draft`);
       return;
     }
     if (nextClips.length === 0) {
       setHasDirtyStaged(true);
-      notify(`Master „${nextMaster.name}” salvat în proiect — adaugă clipuri video`);
+      notify(`Master „${nextMaster.name}” adăugat — adaugă clipuri video sau salvează draft`);
       return;
     }
 
@@ -358,7 +394,7 @@ export default function App() {
       await runPipeline([nextMaster, ...nextClips], { sample: false });
     } else {
       setHasDirtyStaged(true);
-      notify(`${nextClips.length} clipuri în cache — apasă „Re-analizează” pentru actualizare`);
+      notify(`${nextClips.length} clipuri în arhivă — apasă „Re-analizează” sau „Salvează draft”`);
     }
   }
 
@@ -374,35 +410,78 @@ export default function App() {
   function handleRemoveStagedClip(fileToRemove) {
     setStagedClips((cur) => cur.filter((f) => !(f.name === fileToRemove.name && f.size === fileToRemove.size)));
     setHasDirtyStaged(true);
+    setHasUnsaved(true);
   }
 
-  async function handleClearArchive() {
-    if (abortRef.current) abortRef.current.abort();
-    setProgress(null);
-    setProject(null);
-    setProjectTitle('');
-    setStagedMaster(null);
-    setStagedClips([]);
-    setHasDirtyStaged(false);
-    setVariants([]);
-    setSelectedVariant(null);
-    setManualHook(null);
-    setInsightsDone(false);
-    setArchiveKey(null);
-    setIsSampleProject(false);
-    setGeneratePrefs(DEFAULT_GENERATE_PREFS);
-    setError(null);
-    await clearArchiveCache();
-    notify('Spațiul activ a fost golit (proiectele salvate rămân în Arhivă)');
+  /**
+   * Explicitly saves the current project draft WITH ALL its videos & master audio
+   * into the Project Archive (IndexedDB + backend title sync if Live).
+   */
+  async function handleSaveDraft() {
+    if (!hasContent) return;
+    setSaving(true);
+    try {
+      const key = archiveKey || (apiMode === 'live' && project?.id ? `live_${project.id}` : makeArchiveKey());
+      setArchiveKey(key);
+
+      const { masterFile, clipFiles } = await collectAllProjectMediaFiles(project, stagedMaster, stagedClips);
+      if (masterFile && masterFile !== stagedMaster) setStagedMaster(masterFile);
+      if (clipFiles.length !== stagedClips.length) setStagedClips(clipFiles);
+
+      if (apiMode === 'live' && project?.id && effectiveTitle) {
+        await api.renameProject(project.id, effectiveTitle);
+      }
+
+      const payload = {
+        archiveKey: key,
+        title: effectiveTitle,
+        isSample: isSampleProject,
+        liveProjectId: apiMode === 'live' && project?.id ? project.id : null,
+        apiMode,
+        masterFile,
+        clipFiles,
+        project: project ? { ...project, title: effectiveTitle || project.title } : null,
+        variants,
+        hookId,
+        manualHook,
+        selectedVariantId: selectedVariant?.id || null,
+        generatePrefs,
+        insightsDone,
+        activeStep,
+      };
+
+      await saveArchiveCache(payload);
+      const summary = await saveProjectToHistory(payload);
+      await refreshSavedProjects();
+      setHasUnsaved(false);
+
+      const mediaCount = clipFiles.length + (masterFile ? 1 : 0);
+      notify(
+        `Draft „${summary?.title || effectiveTitle}” salvat în Arhivă (${clipFiles.length} video${masterFile ? ' + 1 audio' : ''}${mediaCount === 0 ? ', metadate' : ''})`
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /**
+   * Discards current unsaved draft without saving it to Project Archive.
+   * Existing saved projects in the Archive remain untouched.
+   */
+  async function handleDiscardDraft() {
+    await resetActiveWorkspace();
+    setActiveStep(1);
+    notify('Draft-ul curent a fost eliminat fără salvare');
   }
 
   async function handleRenameActiveProject(newTitle) {
     setProjectTitle(newTitle);
     setProject((cur) => (cur ? { ...cur, title: newTitle } : cur));
+    setHasUnsaved(true);
     if (apiMode === 'live' && project?.id) {
       await api.renameProject(project.id, newTitle);
     }
-    if (archiveKey) {
+    if (archiveKey && savedProjects.some((p) => p.archiveKey === archiveKey)) {
       await renameSavedProject(archiveKey, newTitle);
       await refreshSavedProjects();
     }
@@ -422,58 +501,17 @@ export default function App() {
     notify(`Proiect redenumit în „${newTitle}”`);
   }
 
-  async function handleSaveCurrentExplicit() {
-    if (!hasContent) return;
-    const key = archiveKey || (apiMode === 'live' && project?.id ? `live_${project.id}` : makeArchiveKey());
-    setArchiveKey(key);
-    const summary = await saveProjectToHistory({
-      archiveKey: key,
-      title: effectiveTitle,
-      isSample: isSampleProject,
-      liveProjectId: apiMode === 'live' && project?.id ? project.id : null,
-      apiMode,
-      masterFile: stagedMaster,
-      clipFiles: stagedClips,
-      project: project ? { ...project, title: effectiveTitle || project.title } : null,
-      variants,
-      hookId,
-      manualHook,
-      selectedVariantId: selectedVariant?.id || null,
-      generatePrefs,
-      insightsDone,
-      activeStep,
-    });
-    if (summary) {
-      await refreshSavedProjects();
-      notify(`Proiectul „${summary.title}” a fost salvat complet`);
-    }
-  }
-
   async function handleNewProject() {
-    if (hasContent) {
-      await handleSaveCurrentExplicit();
-    }
-    if (abortRef.current) abortRef.current.abort();
-    setProgress(null);
-    setProject(null);
-    setProjectTitle('');
-    setStagedMaster(null);
-    setStagedClips([]);
-    setHasDirtyStaged(false);
-    setVariants([]);
-    setSelectedVariant(null);
-    setManualHook(null);
-    setInsightsDone(false);
-    setArchiveKey(null);
-    setIsSampleProject(false);
-    setGeneratePrefs(DEFAULT_GENERATE_PREFS);
-    setError(null);
-    await clearArchiveCache();
+    await resetActiveWorkspace();
     setArchiveOpen(false);
     setActiveStep(1);
-    notify('Proiect nou pregătit — cel anterior a rămas salvat complet în Arhivă');
+    notify('Spațiu curat pregătit pentru un proiect nou');
   }
 
+  /**
+   * Opens a saved project from the Archive and pulls ALL of its videos, master audio,
+   * analysis, and variants straight into the active Archive workspace.
+   */
   async function handleOpenSavedProject(summary) {
     if (abortRef.current) abortRef.current.abort();
     setProgress(null);
@@ -486,25 +524,36 @@ export default function App() {
     if (liveId) {
       try {
         const liveProj = await api.getProject(liveId);
+        // Pull all server videos + audio into stagedMaster & stagedClips so they appear in the current archive
+        const media = await collectAllProjectMediaFiles(liveProj, rec?.masterFile, rec?.clipFiles);
         setArchiveKey(summary.archiveKey);
-        applyRestoredState(rec || { isSample: summary.isSample, title: summary.title }, liveProj);
+        applyRestoredState(rec || { isSample: summary.isSample, title: summary.title }, liveProj, media);
+        setHasUnsaved(false);
         setArchiveOpen(false);
-        notify(`Proiectul „${liveProj.title}” a fost deschis (Arhivă + Analiză + ${liveProj.variants.length} variante)`);
+        if (activeStep !== 'all') setActiveStep(1);
+        notify(
+          `Încărcat în arhiva actuală: „${liveProj.title}” (${Math.max(liveProj.clips.length, media.clipFiles.length)} clipuri${media.masterFile || liveProj.master ? ' + 1 audio' : ''})`
+        );
         return;
       } catch {
-        // Backend offline — fall back to IndexedDB snapshot if available
+        // Backend offline — fall back to IndexedDB snapshot
       }
     }
 
     if (!rec) {
-      setError('Proiectul este salvat pe server, dar backend-ul FastAPI nu răspunde acum.');
+      setError('Proiectul este pe server, dar backend-ul FastAPI nu răspunde acum.');
       return;
     }
 
     setArchiveKey(rec.archiveKey);
     applyRestoredState(rec, null);
+    setHasUnsaved(false);
     setArchiveOpen(false);
-    notify(`Proiectul „${rec.title}” a fost deschis din arhivă`);
+    if (activeStep !== 'all') setActiveStep(1);
+    const totalClips = Math.max(rec.clipFiles?.length || 0, rec.project?.clips?.length || 0);
+    notify(
+      `Încărcat în arhiva actuală: „${rec.title}” (${totalClips} clipuri${rec.masterFile || rec.masterName ? ' + 1 audio' : ''})`
+    );
   }
 
   async function handleDeleteSavedProject(summary) {
@@ -513,10 +562,10 @@ export default function App() {
     }
     await deleteSavedProject(summary.archiveKey);
     if (summary.archiveKey === archiveKey) {
-      setArchiveKey(null);
+      setHasUnsaved(true);
     }
     await refreshSavedProjects();
-    notify(`Proiectul „${summary.title}” a fost șters`);
+    notify(`Proiectul „${summary.title}” a fost șters din Arhivă`);
   }
 
   const analysis = project?.analysis;
@@ -544,7 +593,8 @@ export default function App() {
       setApiMode(api.getApiMode());
       setVariants(vs);
       setSelectedVariant(vs[0] || null);
-      notify(`${vs.length} ${vs.length === 1 ? 'variantă generată și salvată' : 'variante generate și salvate'}`);
+      setHasUnsaved(true);
+      notify(`${vs.length} ${vs.length === 1 ? 'variantă generată' : 'variante generate'} — apasă „Salvează draft” pentru a le păstra`);
     } catch (err) {
       if (err.name !== 'AbortError') {
         setError(err.message || 'Eroare la generarea variantelor.');
@@ -557,7 +607,8 @@ export default function App() {
   function addCorrected(v) {
     setVariants((cur) => [...cur, v]);
     setSelectedVariant(v);
-    notify(`${v.name} adăugată și salvată în proiect`);
+    setHasUnsaved(true);
+    notify(`${v.name} adăugată`);
   }
 
   const completed = {
@@ -598,12 +649,15 @@ export default function App() {
     stagedMaster,
     stagedClips,
     hasDirtyStaged,
+    hasUnsaved,
+    saving,
     progress,
     onFiles: handleAddFiles,
     onAnalyzeStaged: () =>
       stagedMaster && stagedClips.length > 0 && runPipeline([stagedMaster, ...stagedClips], { sample: false }),
     onRemoveStagedClip: handleRemoveStagedClip,
-    onClearArchive: handleClearArchive,
+    onSaveDraft: handleSaveDraft,
+    onDiscardDraft: handleDiscardDraft,
     onSample: handleSample,
   };
 
@@ -612,7 +666,10 @@ export default function App() {
     hasAnalysis: Boolean(analysis),
     hook,
     prefs: generatePrefs,
-    onChangePrefs: setGeneratePrefs,
+    onChangePrefs: (next) => {
+      setGeneratePrefs(next);
+      if (hasContent) setHasUnsaved(true);
+    },
     onGenerate: generate,
   };
 
@@ -624,12 +681,16 @@ export default function App() {
         title={effectiveTitle}
         mode={apiMode}
         savedCount={savedProjects.length}
-        isSaved={Boolean(hasContent && archiveKey)}
+        hasContent={hasContent}
+        hasUnsaved={hasUnsaved}
+        saving={saving}
         onSelectStep={(step) => {
           setActiveStep(step);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onRenameTitle={handleRenameActiveProject}
+        onSaveDraft={handleSaveDraft}
+        onDiscardDraft={handleDiscardDraft}
         onOpenArchive={() => setArchiveOpen(true)}
         onSample={handleSample}
         busy={!!progress || busy}
@@ -660,10 +721,12 @@ export default function App() {
                   setManualHook(null);
                   setHookId(id);
                   setSelectedVariant(null);
+                  setHasUnsaved(true);
                 }}
                 onManualHook={(h) => {
                   setManualHook(h);
                   setSelectedVariant(null);
+                  setHasUnsaved(true);
                 }}
                 onSelectShot={(idx) => setJumpToShot({ idx, nonce: Date.now() })}
                 onSample={handleSample}
@@ -695,7 +758,10 @@ export default function App() {
               variants={variants}
               mode={apiMode}
               onCorrected={addCorrected}
-              onInsightsDone={() => setInsightsDone(true)}
+              onInsightsDone={() => {
+                setInsightsDone(true);
+                if (hasContent) setHasUnsaved(true);
+              }}
             />
           </>
         ) : (
@@ -714,10 +780,12 @@ export default function App() {
                     setManualHook(null);
                     setHookId(id);
                     setSelectedVariant(null);
+                    setHasUnsaved(true);
                   }}
                   onManualHook={(h) => {
                     setManualHook(h);
                     setSelectedVariant(null);
+                    setHasUnsaved(true);
                   }}
                   onSelectShot={(idx) => {
                     setJumpToShot({ idx, nonce: Date.now() });
@@ -741,10 +809,12 @@ export default function App() {
                     setManualHook(null);
                     setHookId(id);
                     setSelectedVariant(null);
+                    setHasUnsaved(true);
                   }}
                   onManualHook={(h) => {
                     setManualHook(h);
                     setSelectedVariant(null);
+                    setHasUnsaved(true);
                   }}
                   onSelectShot={(idx) => setJumpToShot({ idx, nonce: Date.now() })}
                   onSample={handleSample}
@@ -789,7 +859,10 @@ export default function App() {
                   variants={variants}
                   mode={apiMode}
                   onCorrected={addCorrected}
-                  onInsightsDone={() => setInsightsDone(true)}
+                  onInsightsDone={() => {
+                    setInsightsDone(true);
+                    if (hasContent) setHasUnsaved(true);
+                  }}
                 />
               </div>
             )}
@@ -837,12 +910,15 @@ export default function App() {
         open={archiveOpen}
         projects={savedProjects}
         activeKey={archiveKey}
-        canSaveCurrent={hasContent}
+        hasContent={hasContent}
+        hasUnsaved={hasUnsaved}
+        saving={saving}
         busy={!!progress || busy}
         onClose={() => setArchiveOpen(false)}
         onOpenProject={handleOpenSavedProject}
         onRenameProject={handleRenameArchivedProject}
-        onSaveCurrent={handleSaveCurrentExplicit}
+        onSaveDraft={handleSaveDraft}
+        onDiscardDraft={handleDiscardDraft}
         onNewProject={handleNewProject}
         onDeleteProject={handleDeleteSavedProject}
       />
