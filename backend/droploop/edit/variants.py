@@ -46,6 +46,39 @@ def coverage(hook: Hook, clips: list[Clip]) -> float:
     return covered / (hook.end - hook.start) if hook.end > hook.start else 0.0
 
 
+MAX_HOOK_SHIFT = 8.0  # seconds a hook may move to fit inside the filmed (lip-synced) part
+
+
+def fit_hooks_to_footage(analysis: Analysis, clips: list[Clip]) -> list[Hook]:
+    """Hooks reordered (and nudged) so the first one is the one the clips actually cover.
+
+    A hook only partly filmed is slid, on the downbeat grid and by at most MAX_HOOK_SHIFT,
+    to lie fully inside the lip-synced span that overlaps it most. Then hooks with more
+    coverage come first; equal coverage keeps the previous order (audio/LLM ranking).
+    """
+    spans = [c.master_span for c in clips if c.lip_sync and c.master_span]
+    out: list[Hook] = []
+    for h in analysis.hooks:
+        length = h.end - h.start
+        best = max(spans, key=lambda s: min(s[1], h.end) - max(s[0], h.start), default=None)
+        if best is not None and coverage(h, clips) < 1.0 and best[1] - best[0] >= length:
+            overlap = min(best[1], h.end) - max(best[0], h.start)
+            lo, hi = best[0], best[1] - length
+            grid = [d for d in analysis.downbeats if lo <= d <= hi] or [min(max(h.start, lo), hi)]
+            start = min(grid, key=lambda d: abs(d - h.start))
+            if overlap > 0 and abs(start - h.start) <= MAX_HOOK_SHIFT:
+                log.info("hook %s moved %.2fs to fit the footage", h.id, start - h.start)
+                h = h.model_copy(
+                    update={
+                        "start": round(start, 3),
+                        "end": round(start + length, 3),
+                        "reason": f"{h.reason} Ajustat ca să fie filmat complet.",
+                    }
+                )
+        out.append(h)
+    return sorted(out, key=lambda h: -round(coverage(h, clips), 1))
+
+
 def make_variants(
     analysis: Analysis,
     clips: list[Clip],

@@ -93,4 +93,4 @@ def test_corrected_variant_applies_the_changes() -> None:
     assert (v.id, v.corrected_from, v.first_shot, v.beats_per_shot) == ("v6", "v1", "close_up", 1)
     assert v.text == "POV: ai prins"
     assert v.hook == VARIANT.hook
-    assert len(v.shots) == 16 and v.shots[0].clip_id == "c1"  # c1 is the close-up clip
+    assert len(v.shots) == 4 and v.shots[0].clip_id == "c1"  # 1 beat -> min 1.5s -> 4 beats

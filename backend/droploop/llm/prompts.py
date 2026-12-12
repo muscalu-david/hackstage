@@ -66,3 +66,14 @@ Candidate hooks detected in the studio master (audio energy + repetition):
 
 Pick the single best hook for a short-form video. Answer with its id exactly as written
 and one short reason (max 15 words, in Romanian)."""
+
+OBSTRUCTION_SYSTEM = """\
+You check phone footage from concerts for shots an editor must not use. Describe only what
+blocks the view; do not identify anyone."""
+
+OBSTRUCTION_PROMPT = """\
+This is a grid of frames from one phone video, each numbered in its top-left corner.
+List the numbers of frames where a hand, arm or finger very close to the camera (large,
+usually blurry, often entering from an edge, or a finger over the lens) covers a noticeable
+part of the picture. Hands raised far away in the crowd are fine: do not list those.
+If no frame is blocked, return an empty list."""

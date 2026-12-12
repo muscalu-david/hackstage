@@ -191,7 +191,12 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
                 url={rawClip.url}
                 playing={playing}
                 muted={audioSide !== 'raw'}
-                offsetSec={rawClip.align?.clip_start || 0}
+                offsetSec={
+                  // same moment of the song as the output: clip time of the hook start
+                  rawClip.align
+                    ? Math.max(0, hookStart - rawClip.align.start + (rawClip.align.clip_start || 0))
+                    : 0
+                }
                 seekTarget={t}
                 seekSeq={seekSeq}
               />

@@ -1,4 +1,4 @@
-from droploop.edit.planner import plan_shots
+from droploop.edit.planner import MIN_SHOT_SECONDS, plan_shots
 from droploop.edit.variants import make_variants
 from droploop.models import Analysis, Clip, ClipAlignment, Hook, MediaFile
 
@@ -31,7 +31,8 @@ CLIPS = [
 def test_shots_cover_the_hook_on_the_beat_grid() -> None:
     shots = plan_shots(HOOK, BEATS, CLIPS, beats_per_shot=2)
     assert shots[0].start == HOOK.start and shots[-1].end == HOOK.end
-    assert len(shots) == 8  # 8s / (2 beats x 0.5s)
+    assert len(shots) == 4  # 2 beats = 1s is under MIN_SHOT_SECONDS: 4-beat (2s) shots
+    assert all(s.end - s.start >= MIN_SHOT_SECONDS for s in shots)
     for a, b in zip(shots, shots[1:], strict=False):
         assert a.end == b.start
         assert a.clip_id != b.clip_id
@@ -82,3 +83,23 @@ def test_variants_prefer_hooks_the_clips_cover() -> None:
     vs = make_variants(analysis, [clip, CLIPS[2]], count=2, langs=["ro"])
     assert [v.hook.id for v in vs] == ["h2", "h2"]  # h1 scores higher, but nobody filmed it
     assert vs[0].name == "V1 · Hook #2"
+
+
+def test_hooks_fit_the_footage() -> None:
+    from droploop.edit.variants import coverage, fit_hooks_to_footage
+    from droploop.models import Analysis
+
+    filmed = Clip(id="c1", name="a.mp4", status="ok", lip_sync=True, master_span=(18.4, 45.9))
+    hooks = [
+        Hook(id="h1", start=56.7, end=71.3, score=0.95, reason="refren"),  # not filmed
+        Hook(id="h3", start=34.7, end=49.4, score=0.85, reason="refren"),  # 3.5 s past the clip
+    ]
+    downbeats = [i * 1.464 for i in range(60)]
+    analysis = Analysis(duration=200, bpm=164, beats=[], downbeats=downbeats, peaks=[],
+                        hooks=hooks)  # fmt: skip
+    out = fit_hooks_to_footage(analysis, [filmed])
+    assert [h.id for h in out] == ["h3", "h1"]
+    assert coverage(out[0], [filmed]) == 1.0
+    assert round(out[0].end - out[0].start, 3) == round(49.4 - 34.7, 3)
+    assert any(abs(out[0].start - d) < 1e-6 for d in downbeats)
+    assert out[1] == hooks[0]  # unfilmed hooks are left as they are

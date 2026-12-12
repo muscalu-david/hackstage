@@ -99,6 +99,8 @@ class Clip(BaseModel):
     confidence: float | None = None  # best alignment score; None = no audio match tried
     lip_sync: bool = False  # confidence >= ALIGN_MIN_CONFIDENCE; otherwise B-roll
     master_span: tuple[float, float] | None = None  # (start, end) covered on the master
+    # (start, end) seconds of the clip where a hand/arm/finger right at the lens hides the view
+    obstructed: list[tuple[float, float]] = []
 
 
 # --- editing (edit/) and rendering (render/) ------------------------------------------

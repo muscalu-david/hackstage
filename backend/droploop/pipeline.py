@@ -21,9 +21,10 @@ from droploop.audio.hooks import find_hooks
 from droploop.audio.lyrics import transcribe
 from droploop.config import SAMPLE_RATE
 from droploop.edit.captions import generate_captions, select_best_hook
-from droploop.edit.variants import correct_variant, make_variants
+from droploop.edit.variants import correct_variant, fit_hooks_to_footage, make_variants
 from droploop.ingest.classify import classify_clip
 from droploop.ingest.extract_audio import extract_audio, file_hash
+from droploop.ingest.obstruction import find_obstructions
 from droploop.ingest.probe import probe, scan_clips
 from droploop.insights.diagnose import diagnose
 from droploop.insights.screenshot import read_metrics
@@ -154,8 +155,11 @@ def analyze(project_id: str, use_llm: bool = True, use_lyrics: bool = True) -> P
             clip = _align(p, p.clips[i], master_key, features, analysis.bpm)
             if use_llm:
                 clip = classify_clip(clip, folder)
+            clip = find_obstructions(clip, folder, use_llm)
             p.clips[i] = clip
         _progress(p, "align", len(ok), len(ok))
+        # the UI opens on hooks[0]: make it the part of the song the clips actually filmed
+        p.analysis = analysis.model_copy(update={"hooks": fit_hooks_to_footage(analysis, p.clips)})
         synced = sum(c.lip_sync for c in p.clips)
         log.info("%d/%d clips lip-synced", synced, len(ok))
     return p
