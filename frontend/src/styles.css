@@ -120,6 +120,16 @@ button.chip:disabled { opacity: .45; cursor: default; }
 
 .progress { height: 6px; border-radius: 3px; background: #2a2e36; overflow: hidden; }
 .progress > div { height: 100%; background: var(--accent); transition: width .2s; }
+.cache-hint {
+  background: var(--broll-soft); border: 1px solid #264066; color: var(--broll-text);
+  border-radius: 10px; padding: 10px 12px; font-size: 13px;
+}
+.icon-btn {
+  width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1;
+  display: grid; place-items: center; flex: none;
+}
+.icon-btn:hover { background: #262a31; color: var(--text); }
 
 /* timeline */
 .wave-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
