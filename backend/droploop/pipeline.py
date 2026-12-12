@@ -35,6 +35,7 @@ from droploop.models import (
     Insight,
     Project,
     ProjectStatus,
+    Variant,
 )
 from droploop.render.renderer import render_variant
 
@@ -204,9 +205,39 @@ def insights(
     `variant_id` defaults to the first variant. The result is appended to project.insights.
     """
     with _job(project_id, "rendering", "done") as p:
-        if not p.variants or p.analysis is None:
-            raise ValueError("render variants before running insights")
-        source = next((v for v in p.variants if v.id == variant_id), p.variants[0])
+        if p.analysis is None:
+            raise ValueError("analyze the project before running insights")
+        if variant_id and variant_id.startswith("clip:"):
+            clip_id = variant_id.removeprefix("clip:")
+            clip = next((c for c in p.clips if c.id == clip_id), None)
+            if clip is None:
+                raise ValueError(f"clip {clip_id} not found")
+            base_hook = (
+                p.analysis.hooks[0]
+                if p.analysis.hooks
+                else Hook(
+                    id="h1",
+                    start=0.0,
+                    end=min(15.0, p.analysis.duration),
+                    score=0.5,
+                    reason="",
+                )
+            )
+            source = Variant(
+                id=variant_id,
+                name=clip.name,
+                hook=base_hook,
+                lang="ro",
+                first_shot=clip.shot_scale or "wide",
+                beats_per_shot=2,
+                text="POV: ai prins refrenul ăsta live",
+                params=f"clip inițial · {clip.name}",
+                shots=[],
+            )
+        else:
+            if not p.variants:
+                raise ValueError("render variants before running insights")
+            source = next((v for v in p.variants if v.id == variant_id), p.variants[0])
         _progress(p, "screenshot")
         metrics = read_metrics(screenshot)
         _progress(p, "diagnose")

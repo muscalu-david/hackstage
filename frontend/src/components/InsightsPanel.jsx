@@ -15,22 +15,92 @@ const FALLBACK_VARIANT = {
 
 export default function InsightsPanel({
   project,
+  stagedClips = [],
   variants,
   mode,
   savedState,
   onStateChange,
   onCorrected,
+  onInspectVariant,
   onInsightsDone,
 }) {
-  const list = variants.length > 0 ? variants : [FALLBACK_VARIANT];
+  // Build raw-clip targets from both analyzed project.clips and locally staged clips
+  const stagedPreviewUrls = useMemo(() => {
+    const map = new Map();
+    for (const f of stagedClips || []) {
+      map.set(`${f.name}:${f.size}`, URL.createObjectURL(f));
+    }
+    return map;
+  }, [stagedClips]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of stagedPreviewUrls.values()) URL.revokeObjectURL(u);
+    };
+  }, [stagedPreviewUrls]);
+
+  const rawClipTargets = useMemo(() => {
+    const defaultHook =
+      project?.analysis?.hooks?.[0] || { id: 'h1', start: 0, end: 15, score: null, reason: '' };
+    const targets = [];
+    const seenNames = new Set();
+
+    for (const c of project?.clips || []) {
+      if (c.status === 'failed') continue;
+      seenNames.add(c.name);
+      const stagedMatch = (stagedClips || []).find((f) => f.name === c.name);
+      const fallbackUrl = stagedMatch ? stagedPreviewUrls.get(`${stagedMatch.name}:${stagedMatch.size}`) : null;
+      targets.push({
+        id: `clip:${c.id}`,
+        clip_id: c.id,
+        is_raw_clip: true,
+        name: c.name,
+        lang: 'RO',
+        first_shot: c.shot_scale || 'wide',
+        beats_per_shot: 2,
+        text: 'POV: ai prins refrenul ăsta live',
+        hook: defaultHook,
+        params: `clip inițial · ${api.KIND_RO[c.kind] || 'video'} · ${api.SCALE_RO[c.shot_scale] || 'plan mediu'}`,
+        video_url: c.url || fallbackUrl || null,
+        shots: [],
+      });
+    }
+
+    for (const f of stagedClips || []) {
+      if (seenNames.has(f.name)) continue;
+      targets.push({
+        id: `clip:staged_${f.name}`,
+        clip_id: f.name,
+        is_raw_clip: true,
+        name: f.name,
+        lang: 'RO',
+        first_shot: 'wide',
+        beats_per_shot: 2,
+        text: 'POV: ai prins refrenul ăsta live',
+        hook: defaultHook,
+        params: 'clip inițial (neanalizat)',
+        video_url: stagedPreviewUrls.get(`${f.name}:${f.size}`) || null,
+        shots: [],
+      });
+    }
+
+    return targets;
+  }, [project, stagedClips, stagedPreviewUrls]);
+
+  const allTargets = useMemo(() => {
+    const combined = [...variants, ...rawClipTargets];
+    return combined.length > 0 ? combined : [FALLBACK_VARIANT];
+  }, [variants, rawClipTargets]);
+
   const variantId =
-    (savedState?.variantId && list.some((v) => v.id === savedState.variantId) && savedState.variantId) ||
-    list[1]?.id ||
-    list[0].id;
+    (savedState?.variantId && allTargets.some((v) => v.id === savedState.variantId) && savedState.variantId) ||
+    variants[1]?.id ||
+    allTargets[0].id;
   const shotFile = savedState?.shotFile || null;
   const shotName = savedState?.shotName || null;
   const metrics = savedState?.metrics || null;
   const diag = savedState?.diag || null;
+  const corrected = savedState?.correctedVariant || null;
 
   const [error, setError] = useState(null);
   const [state, setState] = useState(metrics ? 'done' : 'idle'); // idle | reading | done | rendering
@@ -50,7 +120,7 @@ export default function InsightsPanel({
     }
   }, [metrics]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const variant = list.find((v) => v.id === variantId) || list[0];
+  const target = allTargets.find((v) => v.id === variantId) || allTargets[0];
 
   const emit = (patch) => {
     onStateChange?.({
@@ -59,31 +129,34 @@ export default function InsightsPanel({
       shotName,
       metrics,
       diag,
+      correctedVariant: corrected,
       ...patch,
     });
   };
 
   async function run(file) {
-    if (!variant) return;
+    if (!target) return;
     const nextShotName = file ? file.name : 'tiktok_studio_sample.png';
     emit({
-      variantId: variant.id,
+      variantId: target.id,
       shotFile: file || null,
       shotName: nextShotName,
       metrics: null,
       diag: null,
+      correctedVariant: null,
     });
     setError(null);
     setState('reading');
 
     try {
-      const res = await api.runInsights(project, variant, file);
+      const res = await api.runInsights(project, target, file);
       emit({
-        variantId: variant.id,
+        variantId: target.id,
         shotFile: file || null,
         shotName: nextShotName,
         metrics: res.metrics,
         diag: res.diagnosis,
+        correctedVariant: null,
       });
       setState('done');
       onInsightsDone?.();
@@ -94,11 +167,12 @@ export default function InsightsPanel({
   }
 
   async function fix() {
-    if (!variant || !diag) return;
+    if (!target || !diag) return;
     setError(null);
     setState('rendering');
     try {
-      const v = await api.generateCorrectedVariant(project, variant, diag.next, variants.length + 1);
+      const v = await api.generateCorrectedVariant(project, target, diag.next, variants.length + 1);
+      emit({ correctedVariant: v });
       onCorrected(v);
       setState('done');
     } catch (err) {
@@ -114,6 +188,7 @@ export default function InsightsPanel({
       shotName: null,
       metrics: null,
       diag: null,
+      correctedVariant: null,
     });
     setError(null);
     setState('idle');
@@ -133,6 +208,11 @@ export default function InsightsPanel({
     : '';
   const x2s = (Math.min(2, maxSec) / maxSec) * 400;
 
+  // Keep corrected card synced with latest URL from `variants` list if available
+  const resolvedCorrected =
+    (corrected && variants.find((v) => v.id === corrected.id)) || corrected;
+  const correctedFirstShot = resolvedCorrected?.shots?.[0];
+
   return (
     <section id="section-insights" className="panel fade-in">
       <div className="panel-head">
@@ -143,9 +223,9 @@ export default function InsightsPanel({
       {error && <div className="alert-err">{error}</div>}
 
       <div className="row">
-        <div style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ flex: '1 1 240px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <label className="lbl" htmlFor="vsel">
-            Pentru varianta
+            Video analizat (variantă sau clip inițial)
           </label>
           <select
             id="vsel"
@@ -153,12 +233,51 @@ export default function InsightsPanel({
             onChange={(e) => reset(e.target.value)}
             className="select"
           >
-            {list.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} · {v.lang}
-              </option>
-            ))}
+            {variants.length > 0 && (
+              <optgroup label="Variante generate">
+                {variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} · {v.lang}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {rawClipTargets.length > 0 && (
+              <optgroup label="Clipuri inițiale din proiect">
+                {rawClipTargets.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · clip inițial
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {variants.length === 0 && rawClipTargets.length === 0 && (
+              <option value={FALLBACK_VARIANT.id}>{FALLBACK_VARIANT.name}</option>
+            )}
           </select>
+
+          {target?.video_url && (
+            <div className="box" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10 }}>
+              <div className="clip-thumb">
+                <video
+                  src={target.video_url}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  onLoadedMetadata={(e) => {
+                    if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+                  }}
+                />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="clip-name" style={{ fontSize: 13 }}>{target.name}</div>
+                <div className="muted" style={{ fontSize: 11 }}>{target.params}</div>
+              </div>
+              <span className={`chip ${target.is_raw_clip ? 'broll' : 'lip'}`}>
+                {target.is_raw_clip ? 'Inițial' : target.lang}
+              </span>
+            </div>
+          )}
 
           <div
             className="drop"
@@ -166,7 +285,7 @@ export default function InsightsPanel({
               flexDirection: 'column',
               justifyContent: 'center',
               aspectRatio: '3 / 4',
-              maxHeight: 320,
+              maxHeight: 300,
               textAlign: 'center',
               overflow: 'hidden',
               position: 'relative',
@@ -222,11 +341,11 @@ export default function InsightsPanel({
           )}
         </div>
 
-        <div style={{ flex: '2 1 380px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ flex: '2 1 360px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           {state === 'reading' && (
             <div className="box" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="spin" />
-              AI citește screenshot-ul și diagnostichează varianta…
+              AI citește screenshot-ul și diagnostichează videoclipul…
             </div>
           )}
 
@@ -279,7 +398,7 @@ export default function InsightsPanel({
 
           {!metrics && state === 'idle' && (
             <div className="box muted">
-              Încarcă un screenshot din TikTok Studio (sau apasă „Folosește exemplul”) ca să extragem cifrele și curba de retenție.
+              Alege o variantă generată sau un clip inițial din proiect, apoi încarcă un screenshot din TikTok Studio (sau apasă „Folosește exemplul”).
             </div>
           )}
         </div>
@@ -330,6 +449,79 @@ export default function InsightsPanel({
           )}
         </div>
       </div>
+
+      {resolvedCorrected && (
+        <div className="corrected-result fade-in">
+          <div style={{ width: 170, flex: 'none' }}>
+            <div className="frame out">
+              {resolvedCorrected.video_url ? (
+                <video
+                  src={resolvedCorrected.video_url}
+                  controls
+                  playsInline
+                  preload="auto"
+                  className="frame-media"
+                />
+              ) : correctedFirstShot?.url ? (
+                <video
+                  src={correctedFirstShot.url}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="frame-media"
+                  onLoadedMetadata={(e) => {
+                    if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+                  }}
+                />
+              ) : (
+                <div className="frame-placeholder" style={{ background: '#2a1d19' }}>
+                  <span>{resolvedCorrected.name}</span>
+                </div>
+              )}
+              {!resolvedCorrected.video_url && <div className="cap">{resolvedCorrected.text}</div>}
+              <span className="chip lang-tag">{resolvedCorrected.lang}</span>
+              <div className="ai-tag">AI-assisted edit</div>
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="chip lip">Variantă nouă generată</span>
+              <strong style={{ fontSize: 16 }}>{resolvedCorrected.name}</strong>
+            </div>
+
+            <div className="muted" style={{ fontSize: 13 }}>{resolvedCorrected.params}</div>
+            {resolvedCorrected.text && (
+              <div className="box" style={{ padding: '10px 12px', fontSize: 13 }}>
+                <span className="lbl" style={{ display: 'block', marginBottom: 4 }}>Text overlay</span>
+                „{resolvedCorrected.text}”
+              </div>
+            )}
+
+            <div className="chips" style={{ marginTop: 'auto' }}>
+              {onInspectVariant && (
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={() => onInspectVariant(resolvedCorrected)}
+                >
+                  Deschide în Generare & Comparație →
+                </button>
+              )}
+              {resolvedCorrected.video_url && (
+                <a
+                  className="btn small"
+                  href={resolvedCorrected.video_url}
+                  download={`droploop_${resolvedCorrected.id}_${(resolvedCorrected.lang || 'ro').toLowerCase()}.mp4`}
+                  style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                >
+                  Descarcă MP4
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

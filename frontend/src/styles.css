@@ -288,6 +288,11 @@ input[type='number'] {
 .stat { background: var(--panel-2); border-radius: 12px; padding: 14px; }
 .stat-v { font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600; margin-top: 4px; }
 
+.corrected-result {
+  display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch;
+  background: #1b1716; border: 1px solid #5a2a1d; border-radius: 14px; padding: 18px;
+}
+
 .toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 40;
   background: #22252c; border: 1px solid var(--line-2); padding: 12px 18px; border-radius: 12px;

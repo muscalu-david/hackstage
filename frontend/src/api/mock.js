@@ -420,14 +420,17 @@ export async function mockRunInsights(variant, file) {
 export async function mockCorrectedVariant(project, variant, next, index) {
   await sleep(900);
   const maxWords = next.max_words || 5;
-  const shortText = (variant.text || '').split(/\s+/).slice(0, maxWords).join(' ');
+  const baseText = (variant.text || 'POV: ai prins refrenul ăsta live').trim();
+  const shortText = baseText.split(/\s+/).slice(0, maxWords).join(' ');
   const first_shot = next.first_shot || 'close_up';
   const beats_per_shot = next.beats_per_shot || variant.beats_per_shot || 2;
+  const sourceLabel = variant.is_raw_clip ? variant.name : (variant.id || 'V1').toUpperCase();
 
   return {
     ...variant,
+    is_raw_clip: false,
     id: `v${index}`,
-    name: `V${index} · corectată din ${variant.id.toUpperCase()}`,
+    name: `V${index} · corectată din ${sourceLabel}`,
     first_shot,
     beats_per_shot,
     text: shortText,

@@ -682,13 +682,14 @@ export default function App() {
 
   function addCorrected(v) {
     setVariants((cur) => {
-      const next = [...cur, v];
+      const exists = cur.some((item) => item.id === v.id);
+      const next = exists ? cur.map((item) => (item.id === v.id ? v : item)) : [...cur, v];
       setProject((p) => (p ? { ...p, variants: next } : p));
       return next;
     });
     setSelectedVariant(v);
     setHasUnsaved(true);
-    notify(`${v.name} adăugată`);
+    notify(`${v.name} generată — o poți reda aici sau în pagina Generare`);
   }
 
   const completed = {
@@ -749,6 +750,7 @@ export default function App() {
 
   const insightsProps = {
     project,
+    stagedClips,
     variants,
     mode: apiMode,
     savedState: insightsState,
@@ -757,6 +759,13 @@ export default function App() {
       if (hasContent) setHasUnsaved(true);
     },
     onCorrected: addCorrected,
+    onInspectVariant: (v) => {
+      setSelectedVariant(v);
+      if (activeStep !== 'all') setActiveStep(2);
+      setTimeout(() => {
+        document.querySelector('#section-compare')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    },
     onInsightsDone: () => {
       setInsightsDone(true);
       if (hasContent) setHasUnsaved(true);

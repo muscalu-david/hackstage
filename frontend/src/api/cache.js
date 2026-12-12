@@ -143,6 +143,9 @@ function buildRecord(input) {
     'Proiect fără titlu';
 
   const ins = input.insightsState || null;
+  const cleanCorrected = ins?.correctedVariant
+    ? stripVariantBlobUrls([ins.correctedVariant])[0]
+    : null;
   const cleanInsightsState = ins
     ? {
         variantId: ins.variantId || '',
@@ -150,6 +153,7 @@ function buildRecord(input) {
         shotFile: ins.shotFile || null,
         metrics: ins.metrics || null,
         diag: ins.diag || null,
+        correctedVariant: cleanCorrected,
       }
     : null;
 

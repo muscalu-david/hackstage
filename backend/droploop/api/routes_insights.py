@@ -36,10 +36,19 @@ def insights(
     project.insights, and the corrected variant is appended to project.variants."""
     p = get_or_404(project_id)
     ensure_idle(p)
-    if not p.variants:
-        raise HTTPException(409, "render variants first")
-    if variant_id and all(v.id != variant_id for v in p.variants):
-        raise HTTPException(404, f"variant {variant_id} not found")
+    if p.analysis is None:
+        raise HTTPException(409, "analyze the project first")
+
+    is_clip_ref = bool(variant_id and variant_id.startswith("clip:"))
+    if is_clip_ref:
+        clip_id = variant_id.removeprefix("clip:")
+        if all(c.id != clip_id for c in p.clips):
+            raise HTTPException(404, f"clip {clip_id} not found")
+    else:
+        if not p.variants:
+            raise HTTPException(409, "render variants first or select an initial clip")
+        if variant_id and all(v.id != variant_id for v in p.variants):
+            raise HTTPException(404, f"variant {variant_id} not found")
 
     if screenshot is not None:
         name = (screenshot.filename or "").lower()
