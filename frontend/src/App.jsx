@@ -195,6 +195,7 @@ export default function App() {
               <UploadZone project={project} progress={progress} onFiles={start} onSample={() => start(null)} />
               <HookTimeline
                 analysis={analysis}
+                masterUrl={project?.master?.url}
                 clips={project?.clips || []}
                 hook={hook}
                 plan={selectedVariant ? selectedVariant.shots : plan}
@@ -248,6 +249,7 @@ export default function App() {
                 <UploadZone project={project} progress={progress} onFiles={start} onSample={() => start(null)} />
                 <HookTimeline
                   analysis={analysis}
+                  masterUrl={project?.master?.url}
                   clips={project?.clips || []}
                   hook={hook}
                   plan={selectedVariant ? selectedVariant.shots : plan}
@@ -274,6 +276,7 @@ export default function App() {
               <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
                 <HookTimeline
                   analysis={analysis}
+                  masterUrl={project?.master?.url}
                   clips={project?.clips || []}
                   hook={hook}
                   plan={selectedVariant ? selectedVariant.shots : plan}

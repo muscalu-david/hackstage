@@ -170,20 +170,64 @@ export function mockCreateProject(files) {
   };
 }
 
+async function decodeRealAudio(url) {
+  if (!url || typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  const ctx = new AudioCtx();
+  try {
+    const res = await fetch(url);
+    const arr = await res.arrayBuffer();
+    const buf = await ctx.decodeAudioData(arr);
+    const data = buf.getChannelData(0);
+    const buckets = 200;
+    const step = Math.max(1, Math.floor(data.length / buckets));
+    const rawPeaks = [];
+    let maxPeak = 0.001;
+    for (let i = 0; i < buckets; i++) {
+      const start = i * step;
+      const end = Math.min(data.length, start + step);
+      let peak = 0;
+      const stride = Math.max(1, Math.floor((end - start) / 256));
+      for (let j = start; j < end; j += stride) {
+        const v = Math.abs(data[j]);
+        if (v > peak) peak = v;
+      }
+      if (peak > maxPeak) maxPeak = peak;
+      rawPeaks.push(peak);
+    }
+    const peaks = rawPeaks.map((p) => Math.max(0.08, p / maxPeak));
+    return { duration: buf.duration, peaks };
+  } catch {
+    return null;
+  } finally {
+    ctx.close().catch(() => {});
+  }
+}
+
 export async function mockAnalyze(project, onProgress, signal) {
   const rnd = seeded(42);
+  const decoded = await decodeRealAudio(project.master?.url);
+  const songDuration = decoded?.duration ? Math.max(16, Math.round(decoded.duration)) : SONG.duration;
+  const scaleT = songDuration / SONG.duration;
+  const hookLen = Math.min(16, Math.max(8, Math.floor(songDuration * 0.25)));
+  const scaledChoruses = CHORUSES.map(([a, b]) => {
+    const s = Math.min(Math.max(0, Math.round(a * scaleT)), Math.max(0, songDuration - hookLen));
+    return [s, Math.min(songDuration, s + hookLen)];
+  });
+
   const clips = [];
 
   for (let i = 0; i < project.clips.length; i++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    await sleep(180 + rnd() * 220);
+    await sleep(160 + rnd() * 200);
     const c = project.clips[i];
     const kind = c.kind || kindFromName(c.name, rnd);
     const conf = kind === 'live_stage' ? 0.72 + rnd() * 0.25 : kind === 'crowd' ? 0.24 + rnd() * 0.3 : null;
     const lip = conf != null && conf >= 0.6;
-    const chorus = CHORUSES[Math.floor(rnd() * CHORUSES.length)];
-    const start = Math.max(0, chorus[0] - 4 + rnd() * 6);
-    const duration = 14 + rnd() * 10;
+    const chorus = scaledChoruses[Math.floor(rnd() * scaledChoruses.length)];
+    const start = Math.max(0, Math.min(songDuration - 8, chorus[0] - 3 + rnd() * 5));
+    const duration = Math.min(songDuration - start, 12 + rnd() * 8);
 
     clips.push({
       ...c,
@@ -223,38 +267,41 @@ export async function mockAnalyze(project, onProgress, signal) {
     });
   }
 
-  await sleep(320);
+  await sleep(240);
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-  const peaks = [];
-  for (let i = 0; i < 200; i++) {
-    const t = (i / 200) * SONG.duration;
-    const inCh = CHORUSES.some(([a, b]) => t >= a && t < b);
-    const env = t < 8 ? 0.28 : inCh ? 1 : 0.52 + 0.16 * Math.sin(t / 9);
-    peaks.push(Math.min(1, env * (0.52 + 0.48 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6)))));
+  let peaks = decoded?.peaks;
+  if (!peaks) {
+    peaks = [];
+    for (let i = 0; i < 200; i++) {
+      const t = (i / 200) * songDuration;
+      const inCh = scaledChoruses.some(([a, b]) => t >= a && t < b);
+      const env = t < 8 ? 0.28 : inCh ? 1 : 0.52 + 0.16 * Math.sin(t / 9);
+      peaks.push(Math.min(1, env * (0.52 + 0.48 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6)))));
+    }
   }
 
   const hooks = [
     {
       id: 'h1',
-      start: 62,
-      end: 78,
+      start: scaledChoruses[0][0],
+      end: scaledChoruses[0][1],
       score: 0.91,
       reason: 'Prima apariție a refrenului, energie maximă și cea mai bună acoperire lip-sync din clipuri.',
       lyrics: '„Aprindem noaptea toată când intră refrenul / Nu mai plecăm acasă până la răsărit”',
     },
     {
       id: 'h2',
-      start: 110,
-      end: 126,
+      start: scaledChoruses[1][0],
+      end: scaledChoruses[1][1],
       score: 0.84,
       reason: 'Al doilea refren; reacție puternică a publicului, ideal pentru variante orientate pe atmosferă.',
       lyrics: '„Ridică mâinile sus, toată sala cântă tare / Nimeni nu uită seara asta”',
     },
     {
       id: 'h3',
-      start: 160,
-      end: 176,
+      start: scaledChoruses[2][0],
+      end: scaledChoruses[2][1],
       score: 0.8,
       reason: 'Refrenul final cu aranjament plin; funcționează bine cu tăieturi rapide pe beat.',
       lyrics: '„Încă o dată pe refren, volumul la maxim / Sunetul ăsta rămâne cu noi”',
@@ -264,7 +311,7 @@ export async function mockAnalyze(project, onProgress, signal) {
   const beats = [];
   const downbeats = [];
   const beatStep = 60 / SONG.bpm;
-  for (let b = 0; b * beatStep < SONG.duration; b++) {
+  for (let b = 0; b * beatStep < songDuration; b++) {
     const ts = b * beatStep;
     beats.push(ts);
     if (b % 4 === 0) downbeats.push(ts);
@@ -272,10 +319,10 @@ export async function mockAnalyze(project, onProgress, signal) {
 
   return {
     ...project,
-    master: { ...project.master, duration: SONG.duration, bpm: SONG.bpm, peaks },
+    master: { ...project.master, duration: songDuration, bpm: SONG.bpm, peaks },
     clips,
     analysis: {
-      duration: SONG.duration,
+      duration: songDuration,
       bpm: SONG.bpm,
       beats,
       downbeats,
