@@ -1,0 +1,393 @@
+// Local mock backend used automatically when FastAPI (:8000) is not running yet.
+// Mirrors the real API contract from docs/GHID.md so Role C can develop & demo independently.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function seeded(seed) {
+  let s = Math.abs(Math.floor(seed)) % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+const SONG = { duration: 200, bpm: 120 };
+const CHORUSES = [
+  [62, 78],
+  [110, 126],
+  [160, 176],
+];
+
+const SAMPLE_CLIPS = [
+  { name: 'IMG_4821.mov', kind: 'live_stage', shot_scale: 'close_up', description: 'Artist singing chorus under warm stage lights' },
+  { name: 'IMG_4833.mov', kind: 'live_stage', shot_scale: 'medium', description: 'Front-row angle of artist with microphone' },
+  { name: 'VID_20261020_2214.mp4', kind: 'live_stage', shot_scale: 'wide', description: 'Wide stage shot during chorus drop' },
+  { name: 'IMG_4840.mov', kind: 'live_stage', shot_scale: 'close_up', description: 'Tight handheld closeup at chorus peak' },
+  { name: 'crowd_07.mp4', kind: 'crowd', shot_scale: 'wide', description: 'Crowd jumping with phone lights raised' },
+  { name: 'crowd_12.mp4', kind: 'crowd', shot_scale: 'medium', description: 'Fans singing chorus together in front row' },
+  { name: 'crowd_15.mp4', kind: 'crowd', shot_scale: 'wide', description: 'Venue lights sweeping across audience' },
+  { name: 'backstage_02.mov', kind: 'backstage', shot_scale: 'medium', description: 'Walking toward stage ramp before show' },
+  { name: 'backstage_05.mov', kind: 'backstage', shot_scale: 'close_up', description: 'Pre-show mic check in backstage corridor' },
+];
+
+const TEXTS = {
+  RO: [
+    'POV: ai prins refrenul ăsta live',
+    'cine era acolo?',
+    'dă volumul la maxim',
+    'refrenul ăsta, live, e altceva',
+    'încă am piele de găină pe refren',
+  ],
+  EN: [
+    'the crowd took over this chorus',
+    'turn the volume up',
+    'you had to be there',
+    'POV: front row for this chorus',
+    'still thinking about this drop',
+  ],
+  ES: [
+    'nadie estaba listo para esto',
+    'sube el volumen',
+    'este coro en vivo es otra cosa',
+    'POV: primera fila',
+    'la energía de este momento',
+  ],
+  TR: [
+    'bu nakaratı canlı duymalısın',
+    'sesi aç',
+    'oradaydın mı?',
+    'POV: en önde',
+    'sahne enerjisi bambaşka',
+  ],
+};
+
+const CAPTIONS = {
+  RO: {
+    caption: 'Când toată sala cântă refrenul mai tare decât boxele. Sunetul oficial pe imagini live.',
+    hashtags: ['#livemusic', '#concert', '#muzicaromaneasca', '#pov', '#backstage'],
+  },
+  EN: {
+    caption: 'When the whole crowd sings the chorus louder than the PA. Studio master synced to live footage.',
+    hashtags: ['#livemusic', '#concerttok', '#newmusic', '#pov', '#frontrow'],
+  },
+  ES: {
+    caption: 'Cuando todo el público canta el coro más fuerte que el escenario. Audio oficial en vivo.',
+    hashtags: ['#musicaenvivo', '#concierto', '#nuevoestreno', '#pov', '#enDirecto'],
+  },
+  TR: {
+    caption: 'Tüm salon nakaratı tek ses söylediğinde. Canlı görüntüler stüdyo sesiyle senkron.',
+    hashtags: ['#canlımüzik', '#konser', '#yenimüzik', '#pov', '#sahne'],
+  },
+};
+
+export const SCALE_RO = { close_up: 'prim-plan', medium: 'plan mediu', wide: 'plan larg' };
+export const RHYTHM_RO = { 1: 'pe beat', 2: 'pe 2 beat-uri', 4: 'pe măsură' };
+
+function kindFromName(name, rnd) {
+  const n = name.toLowerCase();
+  if (n.includes('backstage')) return 'backstage';
+  if (n.includes('crowd')) return 'crowd';
+  return rnd() > 0.2 ? 'live_stage' : 'crowd';
+}
+
+export function buildLocalPlan(project, hook, { beatsPerShot = 2, firstShot = 'close_up', seed = 1 } = {}) {
+  if (!project || !hook) return [];
+  const bpm = project.analysis?.bpm || SONG.bpm;
+  const beat = 60 / bpm;
+  const rnd = seeded(seed * 97 + Math.round(hook.start));
+  const slot = beat * beatsPerShot;
+  const n = Math.max(1, Math.round((hook.end - hook.start) / slot));
+  const okClips = (project.clips || []).filter((c) => c.status === 'ok');
+  const lips = okClips.filter((c) => c.lip);
+  const brolls = okClips.filter((c) => !c.lip);
+  const shots = [];
+  let prev = null;
+
+  for (let i = 0; i < n; i++) {
+    const t0 = hook.start + i * slot;
+    let pool = lips.filter((c) => c.align && c.align.start <= t0 && c.align.end >= t0 + slot);
+    if (i === 0) {
+      const pref = okClips.filter((c) => c.shot_scale === firstShot);
+      if (pref.length) pool = pref;
+    }
+    if (!pool.length || (i > 0 && rnd() < 0.3)) {
+      pool = brolls.length ? brolls : lips.length ? lips : okClips;
+    }
+    let pick = pool[Math.floor(rnd() * pool.length)];
+    if (pick && prev && pick.id === prev.id && pool.length > 1) {
+      pick = pool.find((c) => c.id !== prev.id) || pick;
+    }
+    if (!pick) break;
+    const clipStart = pick.align ? Math.max(0, t0 - pick.align.start + (pick.align.clip_start || 0)) : rnd() * 4;
+    shots.push({
+      i,
+      clip_start: clipStart,
+      master_start: t0,
+      duration: slot,
+      start: t0,
+      end: t0 + slot,
+      clip_id: pick.id,
+      clip_name: pick.name,
+      url: pick.url || null,
+      lip: !!pick.lip,
+    });
+    prev = pick;
+  }
+  return shots;
+}
+
+export function mockCreateProject(files) {
+  const list = Array.from(files || []);
+  const videos = list.filter((f) => f.type?.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(f.name || ''));
+  const audio = list.find((f) => f.type?.startsWith('audio/') || /\.(wav|mp3|flac|m4a|aiff)$/i.test(f.name || ''));
+
+  const clips = (videos.length ? videos : SAMPLE_CLIPS).map((f, i) => ({
+    id: `c${i + 1}`,
+    name: f.name,
+    url: f instanceof File ? URL.createObjectURL(f) : null,
+    thumbnail_url: null,
+    status: 'pending',
+    kind: f.kind,
+    shot_scale: f.shot_scale,
+    description: f.description,
+    has_audio: true,
+    conf: null,
+    lip: false,
+    align: null,
+  }));
+
+  return {
+    id: 'demo',
+    title: audio ? audio.name.replace(/\.[^.]+$/, '') : 'Sample Session · Live Arena',
+    master: {
+      name: audio ? audio.name : 'master_studio_demo.wav',
+      url: audio instanceof File ? URL.createObjectURL(audio) : null,
+      duration: SONG.duration,
+      bpm: SONG.bpm,
+    },
+    clips,
+    analysis: null,
+    variants: [],
+    job: { state: 'idle', stage: '', done: 0, total: clips.length, error: null },
+  };
+}
+
+export async function mockAnalyze(project, onProgress, signal) {
+  const rnd = seeded(42);
+  const clips = [];
+
+  for (let i = 0; i < project.clips.length; i++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    await sleep(180 + rnd() * 220);
+    const c = project.clips[i];
+    const kind = c.kind || kindFromName(c.name, rnd);
+    const conf = kind === 'live_stage' ? 0.72 + rnd() * 0.25 : kind === 'crowd' ? 0.24 + rnd() * 0.3 : null;
+    const lip = conf != null && conf >= 0.6;
+    const chorus = CHORUSES[Math.floor(rnd() * CHORUSES.length)];
+    const start = Math.max(0, chorus[0] - 4 + rnd() * 6);
+    const duration = 14 + rnd() * 10;
+
+    clips.push({
+      ...c,
+      status: 'ok',
+      kind,
+      shot_scale: c.shot_scale || ['close_up', 'medium', 'wide'][Math.floor(rnd() * 3)],
+      performer_visible: kind === 'live_stage',
+      quality: kind === 'live_stage' ? 4 + Math.round(rnd()) : 3 + Math.round(rnd()),
+      issues: [],
+      description: c.description || (kind === 'crowd' ? 'Audience energy shot' : kind === 'backstage' ? 'Backstage preparation moment' : 'Live stage performance clip'),
+      conf,
+      lip,
+      align:
+        conf == null
+          ? null
+          : {
+              clip_id: c.id,
+              clip_start: 0.4,
+              master_start: start,
+              duration,
+              confidence: conf,
+              start,
+              end: start + duration,
+            },
+    });
+
+    onProgress?.({
+      ...project,
+      clips: [...clips, ...project.clips.slice(i + 1)],
+      job: {
+        state: 'running',
+        stage: `Ingest + aliniere (${i + 1}/${project.clips.length})`,
+        done: i + 1,
+        total: project.clips.length,
+        error: null,
+      },
+    });
+  }
+
+  await sleep(320);
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const peaks = [];
+  for (let i = 0; i < 200; i++) {
+    const t = (i / 200) * SONG.duration;
+    const inCh = CHORUSES.some(([a, b]) => t >= a && t < b);
+    const env = t < 8 ? 0.28 : inCh ? 1 : 0.52 + 0.16 * Math.sin(t / 9);
+    peaks.push(Math.min(1, env * (0.52 + 0.48 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6)))));
+  }
+
+  const hooks = [
+    {
+      id: 'h1',
+      start: 62,
+      end: 78,
+      score: 0.91,
+      reason: 'Prima apariție a refrenului, energie maximă și cea mai bună acoperire lip-sync din clipuri.',
+      lyrics: '„Aprindem noaptea toată când intră refrenul / Nu mai plecăm acasă până la răsărit”',
+    },
+    {
+      id: 'h2',
+      start: 110,
+      end: 126,
+      score: 0.84,
+      reason: 'Al doilea refren; reacție puternică a publicului, ideal pentru variante orientate pe atmosferă.',
+      lyrics: '„Ridică mâinile sus, toată sala cântă tare / Nimeni nu uită seara asta”',
+    },
+    {
+      id: 'h3',
+      start: 160,
+      end: 176,
+      score: 0.8,
+      reason: 'Refrenul final cu aranjament plin; funcționează bine cu tăieturi rapide pe beat.',
+      lyrics: '„Încă o dată pe refren, volumul la maxim / Sunetul ăsta rămâne cu noi”',
+    },
+  ];
+
+  const beats = [];
+  const downbeats = [];
+  const beatStep = 60 / SONG.bpm;
+  for (let b = 0; b * beatStep < SONG.duration; b++) {
+    const ts = b * beatStep;
+    beats.push(ts);
+    if (b % 4 === 0) downbeats.push(ts);
+  }
+
+  return {
+    ...project,
+    master: { ...project.master, duration: SONG.duration, bpm: SONG.bpm, peaks },
+    clips,
+    analysis: {
+      duration: SONG.duration,
+      bpm: SONG.bpm,
+      beats,
+      downbeats,
+      peaks,
+      hooks,
+      lyrics: hooks[0].lyrics,
+    },
+    job: { state: 'done', stage: 'Analiză completă', done: clips.length, total: clips.length, error: null },
+  };
+}
+
+export async function mockGenerateVariants(project, { count, langs, hookOverride }) {
+  await sleep(750 + count * 180);
+  const { hooks } = project.analysis;
+  const scales = ['close_up', 'wide', 'medium'];
+  const rhythms = [2, 1, 4];
+
+  return Array.from({ length: count }, (_, i) => {
+    const hook = hookOverride || hooks[i % hooks.length];
+    const lang = langs[i % langs.length];
+    const first_shot = scales[i % scales.length];
+    const beats_per_shot = rhythms[(i + Math.floor(i / 3)) % rhythms.length];
+    const list = TEXTS[lang] || TEXTS.EN;
+    const meta = CAPTIONS[lang] || CAPTIONS.EN;
+    const hookLabel = hook.id === 'manual' ? 'Manual' : `Hook #${Math.max(1, hooks.indexOf(hook) + 1)}`;
+
+    return {
+      id: `v${i + 1}`,
+      name: `V${i + 1} · ${hookLabel}`,
+      hook,
+      lang,
+      first_shot,
+      beats_per_shot,
+      text: list[i % list.length],
+      caption: meta.caption,
+      hashtags: meta.hashtags,
+      params: `shot 1: ${SCALE_RO[first_shot]} · tăieturi ${RHYTHM_RO[beats_per_shot]}`,
+      shots: buildLocalPlan(project, hook, { beatsPerShot: beats_per_shot, firstShot: first_shot, seed: i + 1 }),
+      video_url: null,
+      thumbnail_url: null,
+      status: 'ready',
+      corrected: false,
+    };
+  });
+}
+
+export async function mockRunInsights(variant, file) {
+  await sleep(950);
+  const clipDuration = Math.max(8, Math.round((variant.hook?.end || 78) - (variant.hook?.start || 62)));
+  const metrics = {
+    file: file ? file.name : 'tiktok_studio_sample.png',
+    views: 18420,
+    avg_watch: 4.3,
+    completion: 19,
+    drop_at_2s: 38,
+    retention: [
+      [0, 100],
+      [1, 82],
+      [2, 62],
+      [Math.round(clipDuration * 0.25), 55],
+      [Math.round(clipDuration * 0.4), 50],
+      [Math.round(clipDuration * 0.6), 44],
+      [Math.round(clipDuration * 0.8), 39],
+      [clipDuration, 32],
+    ],
+    traffic_sources: [
+      { source: 'For You', pct: 84 },
+      { source: 'Sound page', pct: 9 },
+      { source: 'Profile', pct: 5 },
+      { source: 'Search', pct: 2 },
+    ],
+  };
+
+  await sleep(650);
+  const words = (variant.text || '').trim().split(/\s+/).filter(Boolean).length;
+  const nextScale = variant.first_shot === 'close_up' ? 'close_up' : 'close_up';
+  const nextBeats = variant.beats_per_shot === 4 ? 2 : variant.beats_per_shot;
+  const diagnosis = {
+    problems: [
+      `Retenția scade rapid până la secunda 2 (−${metrics.drop_at_2s}%): primul cadru este ${SCALE_RO[variant.first_shot] || variant.first_shot} și nu fixează suficient atenția.`,
+      `Textul de pe ecran are ${words} cuvinte — peste pragul optim de citire instantă în primele 1,5 secunde.`,
+      'După secunda 4 curba se stabilizează: sincronizarea pe audio de studio și ritmul tăieturilor rețin publicul.',
+    ],
+    next: {
+      first_shot: nextScale,
+      max_words: 5,
+      beats_per_shot: nextBeats,
+      hook_id: variant.hook?.id || 'h1',
+    },
+  };
+
+  return { metrics, diagnosis };
+}
+
+export async function mockCorrectedVariant(project, variant, next, index) {
+  await sleep(900);
+  const maxWords = next.max_words || 5;
+  const shortText = (variant.text || '').split(/\s+/).slice(0, maxWords).join(' ');
+  const first_shot = next.first_shot || 'close_up';
+  const beats_per_shot = next.beats_per_shot || variant.beats_per_shot || 2;
+
+  return {
+    ...variant,
+    id: `v${index}`,
+    name: `V${index} · corectată din ${variant.id.toUpperCase()}`,
+    first_shot,
+    beats_per_shot,
+    text: shortText,
+    params: `shot 1: ${SCALE_RO[first_shot]} · text ≤ ${maxWords} cuvinte · tăieturi ${RHYTHM_RO[beats_per_shot]}`,
+    shots: buildLocalPlan(project, variant.hook, { beatsPerShot: beats_per_shot, firstShot: first_shot, seed: index + 11 }),
+    video_url: null,
+    status: 'ready',
+    corrected: true,
+  };
+}

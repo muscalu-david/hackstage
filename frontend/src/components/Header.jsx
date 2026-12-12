@@ -1,6 +1,11 @@
-const STEPS = ['Arhivă', 'Analiză', 'Variante', 'Insights'];
+export const STEPS = [
+  { n: 1, label: 'Arhivă' },
+  { n: 2, label: 'Analiză' },
+  { n: 3, label: 'Variante' },
+  { n: 4, label: 'Insights' },
+];
 
-export default function Header({ stage, title, onSample, busy }) {
+export default function Header({ activeStep, completed, title, mode, onSelectStep, onSample, busy }) {
   return (
     <header className="topbar">
       <div className="topbar-in">
@@ -10,23 +15,58 @@ export default function Header({ stage, title, onSample, busy }) {
             <path d="M10 9v10l8-5z" fill="var(--accent)" />
           </svg>
           DropLoop
+          {mode && (
+            <span
+              className={`chip mode-pill ${mode === 'live' ? 'live' : 'mock'}`}
+              title={
+                mode === 'live'
+                  ? 'Conectat la backend FastAPI (/api)'
+                  : 'Backend oprit — rulează cu date locale de demonstrație'
+              }
+            >
+              <i className="dot" />
+              {mode === 'live' ? 'Live API' : 'Demo local'}
+            </span>
+          )}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
+
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <span className="lbl">Proiect</span>
-          <span style={{ fontWeight: 600 }}>{title || 'niciun proiect încă'}</span>
+          <span className="project-title">{title || 'niciun proiect încă'}</span>
         </div>
-        <nav className="steps" aria-label="Pași">
-          {STEPS.map((s, i) => {
-            const n = i + 1;
-            const cls = n < stage ? 'done' : n === stage ? 'now' : '';
+
+        <nav className="steps" aria-label="Pași (navigare liberă)">
+          {STEPS.map((s) => {
+            const isNow = activeStep === s.n;
+            const isDone = Boolean(completed?.[s.n]);
+            const cls = isNow ? 'now' : isDone ? 'done' : '';
             return (
-              <span key={s} className={`chip step ${cls}`}>
-                {n < stage ? '✓ ' : ''}{n} {s}
-              </span>
+              <button
+                key={s.label}
+                type="button"
+                className={`chip step ${cls}`}
+                aria-current={isNow ? 'step' : undefined}
+                onClick={() => onSelectStep(s.n)}
+              >
+                {isDone && !isNow ? '✓ ' : ''}
+                {s.n} {s.label}
+              </button>
             );
           })}
+          <button
+            type="button"
+            className={`chip step ${activeStep === 'all' ? 'now' : ''}`}
+            aria-current={activeStep === 'all' ? 'page' : undefined}
+            onClick={() => onSelectStep('all')}
+            title="Afișează toți pașii pe aceeași pagină"
+          >
+            Toate
+          </button>
         </nav>
-        <button className="btn" onClick={onSample} disabled={busy}>Load sample project</button>
+
+        <button type="button" className="btn" onClick={onSample} disabled={busy}>
+          Load sample project
+        </button>
       </div>
     </header>
   );
