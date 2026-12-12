@@ -76,3 +76,53 @@ def test_render_variant_is_9x16_with_master_audio(tmp_path: Path) -> None:
     assert float(info["format"]["duration"]) == pytest.approx(4.0, abs=0.1)
     assert info["format"]["tags"].get("comment") == "AI-assisted edit"
     assert not list((tmp_path / "out").glob("tmp*"))  # temp caption files cleaned up
+
+
+@pytest.mark.parametrize("audio_mode", ["blend", "raw_drop"])
+def test_render_variant_raw_and_studio_audio_mix(tmp_path: Path, audio_mode: str) -> None:
+    inp = tmp_path / "input"
+    inp.mkdir()
+    _ffmpeg(
+        "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30:d=6",
+        "-f", "lavfi", "-i", "sine=frequency=220:duration=6",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-shortest",
+        str(inp / "lip.mp4"),
+    )
+    _ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:d=6",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        str(inp / "silent.mp4"),
+    )
+    _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=12", str(inp / "master.wav"))
+
+    clips = [
+        Clip(id="c1", name="lip.mp4", status="ok", lip_sync=True,
+             file=probe(inp / "lip.mp4", tmp_path)),
+        Clip(id="c2", name="silent.mp4", status="ok", lip_sync=False,
+             file=probe(inp / "silent.mp4", tmp_path)),
+    ]
+    hook = Hook(id="h1", start=2.0, end=6.0, score=1, reason="t")
+    shots = [
+        Shot(index=0, start=2.0, end=4.0, clip_id="c1", clip_start=0.5, lip_sync=True),
+        Shot(index=1, start=4.0, end=6.0, clip_id="c2", clip_start=0.5, lip_sync=False),
+    ]
+    variant = Variant(
+        id=f"v_{audio_mode}", name="V1", hook=hook, lang="ro", first_shot="close_up",
+        beats_per_shot=2, text="așteaptă secunda 3", shots=shots,
+    )
+
+    out = render_variant(
+        variant,
+        clips,
+        inp / "master.wav",
+        tmp_path,
+        tmp_path / "out" / f"{audio_mode}.mp4",
+        audio_mode=audio_mode,
+        raw_audio_mix=0.25,
+    )
+    info = json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+         str(out)], check=True, capture_output=True, text=True).stdout)  # fmt: skip
+    audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
+    assert len(audio) == 1 and audio[0]["codec_name"] == "aac"
+    assert float(info["format"]["duration"]) == pytest.approx(4.0, abs=0.15)

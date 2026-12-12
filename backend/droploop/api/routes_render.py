@@ -1,5 +1,7 @@
 """Make and render variants."""
 
+from typing import Literal
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
@@ -24,6 +26,13 @@ class RenderRequest(BaseModel):
     export: bool = False  # 1080x1920 instead of the 720x1280 preview
     use_llm: bool = True
     hook: HookChoice | None = None
+    lipsync_only: bool = False
+    vibe: str = "auto"
+    context: str = ""
+    audio_mode: Literal["studio", "blend", "raw_drop"] = "studio"
+    raw_audio_mix: float = Field(0.0, ge=0.0, le=0.6)
+    clip_ids: list[str] | None = None
+    pace: Literal["auto", "fast", "balanced", "smooth"] = "auto"
 
 
 @router.post("/{project_id}/render", response_model=Project, response_model_by_alias=True)
@@ -54,6 +63,20 @@ def render(project_id: str, tasks: BackgroundTasks, body: RenderRequest | None =
     p.status, p.error = "rendering", None
     storage.save(p)
     tasks.add_task(
-        _run, pipeline.render, project_id, body.count, langs, body.export, body.use_llm, hook
+        _run,
+        pipeline.render,
+        project_id,
+        body.count,
+        langs,
+        body.export,
+        body.use_llm,
+        hook,
+        body.lipsync_only,
+        body.vibe,
+        body.context,
+        body.audio_mode,
+        body.raw_audio_mix,
+        body.clip_ids,
+        body.pace,
     )
     return p

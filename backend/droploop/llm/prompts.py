@@ -2,20 +2,31 @@
 llm.client.ask(), so prompts describe the task and the judgment, not the JSON format."""
 
 CAPTIONS_SYSTEM = """\
-You write on-screen text for TikTok videos cut from real concert footage of a music artist.
-The text sits over the first seconds of a vertical video, so it must read in under two
-seconds: short, lowercase-friendly, in the voice of a fan who was there (UGC style), not an
-ad. Never invent facts about the artist, the venue or the audience. Never include hashtags,
-emojis that replace words, or the artist's name unless it is given to you."""
+You write scroll-stopping on-screen text overlays for TikTok and Instagram Reels cut from real
+music footage (concert, studio, backstage, phone clips).
+Rules:
+- Read in under 2.5 seconds (punchy, conversational, lowercase-friendly UGC voice, NEVER ad copy).
+- Ground the hooks directly in what is visible in the attached video frames and the lyrics/mood.
+- Never invent artist names, cities, or facts not shown in the frames or given in the context.
+- No hashtags, no generic filler ("amazing song!", "check this out!"), no emojis replacing words.
+- For Romanian (ro), write natural modern Romanian TikTok phrasing (not literal translations)."""
 
 CAPTIONS_PROMPT = """\
-Song facts:
+Song & clip context:
 {facts}
 
-Write {count} different on-screen captions for each of these languages: {langs}.
-Each caption has at most {max_words} words. Vary the angle across captions (a POV line,
-a question to the viewer, a reaction, a line that points at the chorus). Write each language
-natively, as a fan from that country would; do not translate the same sentence word for word."""
+Requested hook vibe: {vibe}
+Extra creator brief (if any): {context}
+
+Write {count} distinct, high-retention on-screen text hooks for each language: {langs}.
+Each caption must be 4 to {max_words} words, complete (never cut off), and directly relevant to
+the attached video frames and lyrics.
+Spread across proven social angles (unless a single vibe is requested):
+1. Relatable / emotional POV tied to the visual scene & lyrics
+2. Curiosity / wait-for-the-drop tension (keeps viewers past second 3)
+3. Comment-bait / direct question or "trimite asta cuiva care..." (drives shares & comments)
+4. Live reaction / studio-vs-live moment tied directly to what happens on screen
+Write each language natively as a real fan from that country would post."""
 
 SCREENSHOT_SYSTEM = """\
 You read numbers from screenshots of TikTok Studio video analytics. Report only what is

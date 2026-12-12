@@ -529,7 +529,19 @@ export async function analyzeProject(project, onUpdate, signal) {
 /**
  * Renders N variants in the selected languages and polls until they are ready.
  * @param {import('../types.js').Project} project
- * @param {{ count: number, langs: string[], hookOverride?: import('../types.js').Hook | null, quality?: 'preview' | 'export' }} opts
+ * @param {{
+ *   count: number,
+ *   langs: string[],
+ *   hookOverride?: import('../types.js').Hook | null,
+ *   quality?: 'preview' | 'export',
+ *   lipsyncOnly?: boolean,
+ *   audioMode?: 'studio' | 'blend' | 'raw_drop',
+ *   rawAudioMix?: number,
+ *   clipIds?: string[] | null,
+ *   pace?: 'auto' | 'fast' | 'balanced' | 'smooth',
+ *   vibe?: string,
+ *   context?: string,
+ * }} opts
  * @param {AbortSignal} [signal]
  * @returns {Promise<import('../types.js').Variant[]>}
  */
@@ -543,6 +555,13 @@ export async function generateVariants(project, opts, signal) {
     count: opts.count,
     langs: opts.langs.map((l) => l.toLowerCase()),
     export: opts.quality === 'export',
+    lipsync_only: Boolean(opts.lipsyncOnly),
+    audio_mode: opts.audioMode || 'studio',
+    raw_audio_mix: Number(opts.rawAudioMix ?? 0),
+    clip_ids: opts.clipIds && opts.clipIds.length > 0 ? opts.clipIds : null,
+    pace: opts.pace || 'auto',
+    vibe: opts.vibe || 'auto',
+    context: (opts.context || '').trim(),
     hook: hook ? { id: hook.id ?? null, start: hook.start, end: hook.end } : null,
   };
   try {

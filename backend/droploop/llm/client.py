@@ -14,6 +14,7 @@ import hashlib
 import logging
 import os
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -134,29 +135,39 @@ def _ask_gemini[T: BaseModel](
 
     contents: list = [types.Part.from_bytes(data=b, mime_type="image/png") for b in pngs]
     contents.append(prompt)
-    try:
-        response = _gemini().models.generate_content(
-            model=model,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                response_mime_type="application/json",
-                response_json_schema=schema.model_json_schema(),
-                max_output_tokens=MAX_TOKENS,
-                # no tools are passed; this also silences the "AFC is enabled" log line
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            ),
-        )
-    except errors.ClientError as e:  # 4xx: bad key, unknown model, bad request
-        raise LLMError(f"Gemini rejected the request ({e.code}): {e.message}") from e
-    except errors.ServerError as e:
-        raise LLMError(f"Gemini server error ({e.code}): {e.message}") from e
-    except errors.APIError as e:
-        raise LLMError(f"Gemini API error: {e}") from e
-    except LLMError:
-        raise
-    except Exception as e:  # network errors surface as httpx exceptions
-        raise LLMError(f"cannot reach Gemini: {type(e).__name__}: {e}") from e
+    cfg = types.GenerateContentConfig(
+        system_instruction=system,
+        response_mime_type="application/json",
+        response_json_schema=schema.model_json_schema(),
+        max_output_tokens=MAX_TOKENS,
+        # no tools are passed; this also silences the "AFC is enabled" log line
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+    response = None
+    for attempt in range(3):
+        try:
+            response = _gemini().models.generate_content(
+                model=model,
+                contents=contents,
+                config=cfg,
+            )
+            break
+        except errors.ClientError as e:  # 4xx: bad key, unknown model, bad request
+            raise LLMError(f"Gemini rejected the request ({e.code}): {e.message}") from e
+        except errors.ServerError as e:
+            if attempt < 2:
+                wait = 1.0 * (attempt + 1)
+                log.warning("Gemini %s on attempt %d, retrying in %.1fs", e.code, attempt + 1, wait)
+                time.sleep(wait)
+                continue
+            raise LLMError(f"Gemini server error ({e.code}): {e.message}") from e
+        except errors.APIError as e:
+            raise LLMError(f"Gemini API error: {e}") from e
+        except LLMError:
+            raise
+        except Exception as e:  # network errors surface as httpx exceptions
+            raise LLMError(f"cannot reach Gemini: {type(e).__name__}: {e}") from e
+    assert response is not None
 
     blocked = response.prompt_feedback and response.prompt_feedback.block_reason
     if blocked:

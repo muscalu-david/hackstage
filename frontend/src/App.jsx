@@ -739,6 +739,7 @@ export default function App() {
   const generatePanelProps = {
     busy,
     hasAnalysis: Boolean(analysis),
+    clips: project?.clips || [],
     hook,
     prefs: generatePrefs,
     onChangePrefs: (next) => {

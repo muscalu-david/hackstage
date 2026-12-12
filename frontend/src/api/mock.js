@@ -30,33 +30,156 @@ const SAMPLE_CLIPS = [
 
 const TEXTS = {
   RO: [
-    'POV: ai prins refrenul ăsta live',
-    'cine era acolo?',
-    'dă volumul la maxim',
-    'refrenul ăsta, live, e altceva',
-    'încă am piele de găină pe refren',
+    'așteaptă secundele în care intră refrenul',
+    'POV: ai prins piesa asta live și n-ai mai lăsat telefonul jos',
+    'sincer, merge mai tare așa sau varianta de studio?',
+    'partea asta din piesă merită ascultată cu căștile la maxim',
+    'dacă ai prins refrenul ăsta live, știi exact vibe-ul',
   ],
   EN: [
-    'the crowd took over this chorus',
-    'turn the volume up',
-    'you had to be there',
-    'POV: front row for this chorus',
-    'still thinking about this drop',
+    'wait for the second this chorus drops',
+    'POV: you caught this live and forgot to put your phone down',
+    'honestly, live energy or studio version?',
+    'the exact part of the track that gives goosebumps',
+    'if you know this chorus, turn the volume all the way up',
   ],
   ES: [
-    'nadie estaba listo para esto',
-    'sube el volumen',
-    'este coro en vivo es otra cosa',
-    'POV: primera fila',
-    'la energía de este momento',
+    'espera el segundo exacto en que entra este coro',
+    'POV: escuchaste esto en vivo y no pudiste dejar de grabar',
+    '¿suena mejor en vivo o en estudio? te leo',
+    'la parte exacta de la canción que pone la piel chinita',
+    'si te sabes este coro, sube el volumen al máximo',
   ],
   TR: [
-    'bu nakaratı canlı duymalısın',
-    'sesi aç',
-    'oradaydın mı?',
-    'POV: en önde',
-    'sahne enerjisi bambaşka',
+    'nakaratın girdiği o saniyeyi bekle',
+    'POV: bu şarkıyı canlı yakaladın ve telefonu indiremedin',
+    'dürüst ol, canlı hali mi stüdyo versiyonu mu?',
+    'şarkının tüyleri diken diken eden o kısmı',
+    'bu nakaratı biliyorsan sesi sonuna kadar aç',
   ],
+};
+
+const VIBE_TEXTS = {
+  hype: {
+    RO: [
+      'așteaptă secundele în care rupe refrenul',
+      'dă volumul la maxim înainte să intre drop-ul',
+      'momentul ăla când toată energia explodează pe beat',
+      'refrenul ăsta e făcut pentru 2 dimineața în mașină',
+      'n-ai cum să stai nemișcat pe partea asta',
+    ],
+    EN: [
+      'wait for the exact beat this chorus explodes',
+      'turn the volume all the way up before the drop hits',
+      'this chorus was made for 2am drives with windows down',
+      'impossible not to move when this part kicks in',
+      'the second the bass drops everything changes',
+    ],
+    ES: [
+      'espera el golpe exacto donde explota este coro',
+      'sube el volumen antes de que entre el drop',
+      'este coro se hizo para manejar a las 2am',
+      'imposible quedarse quieto cuando entra esta parte',
+      'cuando pega este beat cambia toda la energía',
+    ],
+    TR: [
+      'nakaratın patladığı o saniyeyi bekle',
+      'drop girmeden sesi sonuna kadar aç',
+      'bu nakarat gece 2 araba yolculuğu için yapılmış',
+      'bu kısım girince yerinde durmak imkansız',
+      'ritim düştüğü an tüm enerji değişiyor',
+    ],
+  },
+  emotional: {
+    RO: [
+      'POV: asculți versul ăsta și îți amintești exact de cineva',
+      'partea din piesă care doare puțin dar tot o dai pe repeat',
+      'unele piese nu le asculți doar, le simți',
+      'când versul ăsta te lovește la 1 noaptea pe drum spre casă',
+      'spune-mi că nu doar mie îmi dă piele de găină refrenul ăsta',
+    ],
+    EN: [
+      'POV: this lyric hits and one exact name pops in your head',
+      'the part of the song that hurts a little but stays on repeat',
+      'some tracks you don’t just listen to, you feel them',
+      'hearing this chorus on the late ride home hits different',
+      'tell me I’m not the only one getting chills on this line',
+    ],
+    ES: [
+      'POV: escuchas este verso y piensas en alguien al instante',
+      'la parte de la canción que duele un poco pero sigue en repeat',
+      'hay canciones que no solo se escuchan, se sienten',
+      'escuchar este coro camino a casa de madrugada pega distinto',
+      'dime que no soy el único al que le da escalofríos esto',
+    ],
+    TR: [
+      'POV: bu söz giriyor ve aklına direkt o kişi geliyor',
+      'biraz acıtan ama yine de tekrar tekrar dinlenen o kısım',
+      'bazı şarkılar sadece dinlenmez, hissedilir',
+      'gece eve dönerken bu nakarat bambaşka vuruyor',
+      'sadece benim mi tüylerim diken diken oluyor?',
+    ],
+  },
+  debate: {
+    RO: [
+      'sincer, 1 la 10 cât dai la refrenul ăsta?',
+      'merită scoasă oficial piesa asta sau mai lucrăm la ea?',
+      'care vers ți-a rămas în cap din prima?',
+      'merge mai bine live sau varianta de studio? zi sincer',
+      'ar intra piesa asta în playlistul tău de mașină?',
+    ],
+    EN: [
+      'be honest, 1 to 10 what are you rating this chorus?',
+      'should we drop this track next or keep it in the vault?',
+      'which line got stuck in your head first?',
+      'honestly, raw footage vibe or clean studio video?',
+      'would this make your late-night driving playlist?',
+    ],
+    ES: [
+      'sé sincero, del 1 al 10 ¿cuánto le das a este coro?',
+      '¿soltamos este tema ya o lo guardamos?',
+      '¿qué verso se te quedó pegado a la primera?',
+      '¿prefieres el vibe crudo o video de estudio?',
+      '¿entraría esta canción en tu playlist de noche?',
+    ],
+    TR: [
+      'dürüst ol, bu nakarata 10 üzerinden kaç verirsin?',
+      'bu parçayı hemen çıkaralım mı yoksa bekletelim mi?',
+      'ilk dinleyişte aklında hangi söz kaldı?',
+      'canlı hissiyat mı stüdyo klibi mi daha iyi?',
+      'gece playlistine girer mi sence?',
+    ],
+  },
+  curiosity: {
+    RO: [
+      'rămâi până la secunda 4 să vezi cum intră refrenul',
+      'nu credeam că se potrivește sunetul de studio așa bine pe clipul ăsta',
+      'ce se întâmplă când pui master-ul oficial peste filmarea raw',
+      'ascultă diferența exact când intră vocea pe refren',
+      'nimeni nu se aștepta să sune așa pe filmarea asta',
+    ],
+    EN: [
+      'stay until second 4 for the moment the chorus kicks in',
+      'didn’t expect the studio master to lock onto this clip like that',
+      'what happens when you sync the official track to raw footage',
+      'listen closely right when the vocal drops into the chorus',
+      'nobody expected this raw clip to match the studio mix this well',
+    ],
+    ES: [
+      'quédate hasta el segundo 4 para ver cómo entra el coro',
+      'no esperábamos que el master encajara así con este clip',
+      'lo que pasa cuando sincronizas el audio oficial con video crudo',
+      'escucha justo cuando entra la voz en el estribillo',
+      'nadie esperaba que sonara así sobre esta toma',
+    ],
+    TR: [
+      'nakaratın girdiği 4. saniyeye kadar bekle',
+      'stüdyo sesinin bu klibe bu kadar oturacağını beklemiyorduk',
+      'resmi sesi ham görüntüyle senkronlayınca olanlar',
+      'vokalin nakarata girdiği anı dikkatle dinle',
+      'kimse bu ham çekimin böyle durmasını beklemiyordu',
+    ],
+  },
 };
 
 const CAPTIONS = {
@@ -334,20 +457,51 @@ export async function mockAnalyze(project, onProgress, signal) {
   };
 }
 
-export async function mockGenerateVariants(project, { count, langs, hookOverride }) {
+export async function mockGenerateVariants(
+  project,
+  {
+    count,
+    langs,
+    hookOverride,
+    lipsyncOnly = false,
+    audioMode = 'studio',
+    rawAudioMix = 0,
+    clipIds = null,
+    pace = 'auto',
+    vibe = 'auto',
+  }
+) {
   await sleep(750 + count * 180);
   const { hooks } = project.analysis;
   const scales = ['close_up', 'wide', 'medium'];
   const rhythms = [2, 1, 4];
+  const paceMap = { fast: 1, balanced: 2, smooth: 4 };
+  const filteredProject =
+    clipIds && clipIds.length > 0
+      ? { ...project, clips: (project.clips || []).filter((c) => clipIds.includes(c.id)) }
+      : project;
+  const audioLabel =
+    audioMode === 'raw_drop'
+      ? 'Intro Raw → Drop Studio'
+      : audioMode === 'blend' && rawAudioMix > 0.01
+        ? `Mix Raw ${Math.round(rawAudioMix * 100)}% + Studio`
+        : '';
 
   return Array.from({ length: count }, (_, i) => {
     const hook = hookOverride || hooks[i % hooks.length];
     const lang = langs[i % langs.length];
     const first_shot = scales[i % scales.length];
-    const beats_per_shot = rhythms[(i + Math.floor(i / 3)) % rhythms.length];
-    const list = TEXTS[lang] || TEXTS.EN;
+    const beats_per_shot = paceMap[pace] || rhythms[(i + Math.floor(i / 3)) % rhythms.length];
+    const vibeBank = VIBE_TEXTS[vibe];
+    const list = (vibeBank && (vibeBank[lang] || vibeBank.EN)) || TEXTS[lang] || TEXTS.EN;
     const meta = CAPTIONS[lang] || CAPTIONS.EN;
     const hookLabel = hook.id === 'manual' ? 'Manual' : `Hook #${Math.max(1, hooks.indexOf(hook) + 1)}`;
+    const paramParts = [
+      `shot 1: ${SCALE_RO[first_shot]}`,
+      `tăieturi ${RHYTHM_RO[beats_per_shot]}`,
+      lipsyncOnly ? 'Lip-Sync pur' : '',
+      audioLabel,
+    ].filter(Boolean);
 
     return {
       id: `v${i + 1}`,
@@ -359,8 +513,12 @@ export async function mockGenerateVariants(project, { count, langs, hookOverride
       text: list[i % list.length],
       caption: meta.caption,
       hashtags: meta.hashtags,
-      params: `shot 1: ${SCALE_RO[first_shot]} · tăieturi ${RHYTHM_RO[beats_per_shot]}`,
-      shots: buildLocalPlan(project, hook, { beatsPerShot: beats_per_shot, firstShot: first_shot, seed: i + 1 }),
+      params: paramParts.join(' · '),
+      shots: buildLocalPlan(filteredProject, hook, {
+        beatsPerShot: beats_per_shot,
+        firstShot: first_shot,
+        seed: i + 1,
+      }),
       video_url: null,
       thumbnail_url: null,
       status: 'ready',

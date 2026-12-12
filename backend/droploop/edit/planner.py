@@ -108,6 +108,7 @@ def plan_shots(
     beats_per_shot: int = 2,
     first_shot: ShotScale = "close_up",
     seed: int = 1,
+    lipsync_only: bool = False,
 ) -> list[Shot]:
     """The cut list for one variant. Never the same clip twice in a row (if avoidable)."""
     rnd = random.Random(seed * 97 + round(hook.start * 1000))
@@ -131,7 +132,11 @@ def plan_shots(
         if i == 0:  # the first frame decides if people keep watching: honour first_shot
             lip = [p for p in lip if p[0].shot_scale == first_shot] or lip
             broll = [p for p in broll if p[0].shot_scale == first_shot] or broll
-        pool = lip if lip and (i == 0 or rnd.random() >= BROLL_CHANCE or not broll) else broll
+        pool = (
+            lip
+            if lip and (lipsync_only or i == 0 or rnd.random() >= BROLL_CHANCE or not broll)
+            else broll
+        )
         if not pool:  # nothing aligned here and no B-roll: reuse a lip clip as B-roll
             pool = [
                 (c, s)
@@ -148,7 +153,7 @@ def plan_shots(
             log.warning("no clip long enough for slot %.2f-%.2f", t0, t1)
             continue
         fresh = [p for p in pool if p[0].id != prev]
-        if not fresh:  # only the previous clip here: cut to the other kind instead
+        if not fresh and not lipsync_only:  # only the previous clip: cut to the other kind instead
             other = broll if pool is lip else lip
             if any(p[0].id != prev for p in other):
                 pool = other

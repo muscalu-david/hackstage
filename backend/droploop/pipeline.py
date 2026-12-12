@@ -165,11 +165,26 @@ def analyze(project_id: str, use_llm: bool = True, use_lyrics: bool = True) -> P
     return p
 
 
-def _render(p: Project, variant_index: int, export: bool) -> None:
+def _render(
+    p: Project,
+    variant_index: int,
+    export: bool,
+    audio_mode: str = "studio",
+    raw_audio_mix: float = 0.0,
+) -> None:
     v = p.variants[variant_index]
     folder = storage.project_dir(p.id)
     out = storage.output_dir(p.id) / f"{v.id}{'' if export else '_preview'}.mp4"
-    render_variant(v, p.clips, folder / p.master.path, folder, out, export=export)
+    render_variant(
+        v,
+        p.clips,
+        folder / p.master.path,
+        folder,
+        out,
+        export=export,
+        audio_mode=audio_mode,
+        raw_audio_mix=raw_audio_mix,
+    )
     rel = out.relative_to(folder).as_posix()
     p.variants[variant_index] = v.model_copy(update={"output_url": storage.file_url(p.id, rel)})
 
@@ -181,6 +196,13 @@ def render(
     export: bool = False,
     use_llm: bool = True,
     hook: Hook | None = None,
+    lipsync_only: bool = False,
+    vibe: str = "auto",
+    context: str = "",
+    audio_mode: str = "studio",
+    raw_audio_mix: float = 0.0,
+    clip_ids: list[str] | None = None,
+    pace: str = "auto",
 ) -> Project:
     """Make `count` variants (captions in `langs`) and render each to mp4.
     `hook` (picked by hand) replaces the detected hooks."""
@@ -188,15 +210,41 @@ def render(
     with _job(project_id, "rendering", "done") as p:
         if p.analysis is None:
             raise ValueError("analyze the project before rendering")
+        active_clips = p.clips
+        if clip_ids:
+            wanted = set(clip_ids)
+            filtered = [c for c in p.clips if c.id in wanted and c.status == "ok"]
+            if filtered:
+                active_clips = filtered
         texts = None
         if use_llm:
             _progress(p, "captions")
-            texts = generate_captions(p.analysis, langs, title=p.title)
-        p.variants = make_variants(p.analysis, p.clips, count, langs, texts, only_hook=hook)
+            texts = generate_captions(
+                p.analysis,
+                langs,
+                title=p.title,
+                count=max(count, 4),
+                clips=active_clips,
+                project_dir=storage.project_dir(p.id),
+                vibe=vibe,
+                context=context,
+            )
+        p.variants = make_variants(
+            p.analysis,
+            active_clips,
+            count,
+            langs,
+            texts,
+            only_hook=hook,
+            lipsync_only=lipsync_only,
+            pace=pace,
+            audio_mode=audio_mode,
+            raw_audio_mix=raw_audio_mix,
+        )
         p.insights = []
         for i in range(len(p.variants)):
             _progress(p, "render", i, len(p.variants))
-            _render(p, i, export)
+            _render(p, i, export, audio_mode=audio_mode, raw_audio_mix=raw_audio_mix)
         _progress(p, "render", len(p.variants), len(p.variants))
     return p
 
