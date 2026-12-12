@@ -329,6 +329,59 @@ function normalizeInsight(insight) {
 // ---------------------------------------------------------------------------------------
 
 /**
+ * Lists all saved projects stored on disk by the FastAPI backend (GET /api/projects).
+ * Returns [] gracefully when the backend is offline.
+ * @returns {Promise<Array<{ id: string, title: string, status: string, savedAt: number, masterName: string, clipCount: number, variantCount: number, hasAnalysis: boolean, bpm: number | null, duration: number | null }>>}
+ */
+export async function listProjects() {
+  try {
+    const list = await requestJson('/api/projects');
+    apiMode = 'live';
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    if (isNetworkOrProxyError(err)) return [];
+    throw err;
+  }
+}
+
+/**
+ * Renames a backend project in project.json (PATCH /api/projects/{id}).
+ * @param {string} projectId
+ * @param {string} title
+ */
+export async function renameProject(projectId, title) {
+  try {
+    const data = await requestJson(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+    apiMode = 'live';
+    return normalizeProject(data);
+  } catch (err) {
+    if (isNetworkOrProxyError(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * Deletes a backend project folder from disk (DELETE /api/projects/{id}).
+ * @param {string} projectId
+ */
+export async function deleteProject(projectId) {
+  try {
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) {
+      throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    }
+    return true;
+  } catch (err) {
+    if (isNetworkOrProxyError(err)) return false;
+    throw err;
+  }
+}
+
+/**
  * Fetches current project state from GET /api/projects/{id}.
  * @param {string} projectId
  * @param {AbortSignal} [signal]

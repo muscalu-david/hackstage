@@ -48,6 +48,28 @@ def exists(project_id: str) -> bool:
     return (project_dir(project_id) / "project.json").exists()
 
 
+def list_ids() -> list[str]:
+    """All valid project ids on disk, newest modified first."""
+    if not PROJECTS_DIR.exists():
+        return []
+    found: list[tuple[float, str]] = []
+    for entry in PROJECTS_DIR.iterdir():
+        if not entry.is_dir() or not _ID.match(entry.name):
+            continue
+        meta = entry / "project.json"
+        if meta.is_file():
+            found.append((meta.stat().st_mtime, entry.name))
+    found.sort(reverse=True)
+    return [pid for _, pid in found]
+
+
+def delete(project_id: str) -> None:
+    """Remove a project folder from disk."""
+    folder = project_dir(project_id)
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
 def load(project_id: str) -> Project:
     path = project_dir(project_id) / "project.json"
     if not path.exists():

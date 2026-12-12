@@ -1,16 +1,34 @@
-import { useState } from 'react';
 import { fmt } from '../api/client.js';
 
 const ALL_LANGS = ['RO', 'EN', 'ES', 'TR'];
 
-export default function GeneratePanel({ busy, hasAnalysis = true, hook, onGenerate }) {
-  const [count, setCount] = useState(5);
-  const [langs, setLangs] = useState(['RO', 'EN', 'ES']);
-  const [lockHook, setLockHook] = useState(false);
-  const [quality, setQuality] = useState('preview'); // 'preview' (720p) | 'export' (1080p)
+export const DEFAULT_GENERATE_PREFS = {
+  count: 5,
+  langs: ['RO', 'EN', 'ES'],
+  lockHook: false,
+  quality: 'preview', // 'preview' (720p) | 'export' (1080p)
+};
 
-  const toggle = (l) =>
-    setLangs((cur) => (cur.includes(l) ? (cur.length > 1 ? cur.filter((x) => x !== l) : cur) : [...cur, l]));
+export default function GeneratePanel({
+  busy,
+  hasAnalysis = true,
+  hook,
+  prefs = DEFAULT_GENERATE_PREFS,
+  onChangePrefs,
+  onGenerate,
+}) {
+  const { count, langs, lockHook, quality } = { ...DEFAULT_GENERATE_PREFS, ...prefs };
+
+  const patch = (next) => onChangePrefs?.({ count, langs, lockHook, quality, ...next });
+
+  const toggle = (l) => {
+    const nextLangs = langs.includes(l)
+      ? langs.length > 1
+        ? langs.filter((x) => x !== l)
+        : langs
+      : [...langs, l];
+    patch({ langs: nextLangs });
+  };
 
   return (
     <section className="panel" style={{ flex: '1 1 400px' }}>
@@ -23,7 +41,14 @@ export default function GeneratePanel({ busy, hasAnalysis = true, hook, onGenera
         <label htmlFor="nvar" className="lbl">
           Număr de variante: {count}
         </label>
-        <input id="nvar" type="range" min="1" max="10" value={count} onChange={(e) => setCount(+e.target.value)} />
+        <input
+          id="nvar"
+          type="range"
+          min="1"
+          max="10"
+          value={count}
+          onChange={(e) => patch({ count: +e.target.value })}
+        />
       </div>
 
       <div>
@@ -53,7 +78,7 @@ export default function GeneratePanel({ busy, hasAnalysis = true, hook, onGenera
           <button
             type="button"
             className={`chip ${!lockHook ? 'on' : ''}`}
-            onClick={() => setLockHook(false)}
+            onClick={() => patch({ lockHook: false })}
           >
             Toate hook-urile (#1–#3)
           </button>
@@ -61,7 +86,7 @@ export default function GeneratePanel({ busy, hasAnalysis = true, hook, onGenera
             <button
               type="button"
               className={`chip ${lockHook ? 'on' : ''}`}
-              onClick={() => setLockHook(true)}
+              onClick={() => patch({ lockHook: true })}
             >
               Doar hook curent ({fmt(hook.start)}–{fmt(hook.end)})
             </button>
@@ -71,14 +96,14 @@ export default function GeneratePanel({ busy, hasAnalysis = true, hook, onGenera
           <button
             type="button"
             className={`chip ${quality === 'preview' ? 'on' : ''}`}
-            onClick={() => setQuality('preview')}
+            onClick={() => patch({ quality: 'preview' })}
           >
             Preview rapid (720p)
           </button>
           <button
             type="button"
             className={`chip ${quality === 'export' ? 'on' : ''}`}
-            onClick={() => setQuality('export')}
+            onClick={() => patch({ quality: 'export' })}
           >
             Export final (1080p)
           </button>

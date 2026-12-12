@@ -1,6 +1,6 @@
 // Local browser cache (IndexedDB) for DropLoop:
-//  - active archive state (staged files + current project)
-//  - multi-project history so users can archive old projects and switch back anytime
+//  - active workspace state (Archive files + Analysis selection + Variants + Insights)
+//  - multi-project history so complete projects (not just samples) stay saved and switchable
 
 const DB_NAME = 'droploop-cache-v2';
 const KV_STORE = 'kv';
@@ -128,34 +128,102 @@ export function rehydrateMediaUrls(project, variants, masterFile, clipFiles) {
   };
 }
 
+function buildRecord(input) {
+  const cleanProject = stripBlobUrls(input.project);
+  const cleanVariants = stripVariantBlobUrls(input.variants);
+  const clipCount = Math.max(cleanProject?.clips?.length || 0, (input.clipFiles || []).length);
+  const masterName = cleanProject?.master?.name || input.masterFile?.name || '';
+  const title =
+    (input.title || '').trim() ||
+    cleanProject?.title ||
+    masterName.replace(/\.[^.]+$/, '') ||
+    'Proiect fără titlu';
+
+  return {
+    archiveKey: input.archiveKey,
+    title,
+    isSample: Boolean(input.isSample),
+    savedAt: Date.now(),
+    liveProjectId: input.liveProjectId || null,
+    apiMode: input.apiMode || 'mock',
+    masterName,
+    clipCount,
+    variantCount: cleanVariants.length,
+    bpm: cleanProject?.analysis?.bpm || null,
+    duration: cleanProject?.analysis?.duration || null,
+    hasAnalysis: Boolean(cleanProject?.analysis),
+    hookId: input.hookId || 'h1',
+    manualHook: input.manualHook || null,
+    selectedVariantId: input.selectedVariantId || null,
+    generatePrefs: input.generatePrefs || null,
+    insightsDone: Boolean(input.insightsDone),
+    activeStep: input.activeStep ?? 1,
+    masterFile: input.masterFile || null,
+    clipFiles: Array.isArray(input.clipFiles) ? input.clipFiles : [],
+    project: cleanProject,
+    variants: cleanVariants,
+  };
+}
+
+export function summarizeRecord(r) {
+  return {
+    archiveKey: r.archiveKey,
+    title: r.title,
+    isSample: Boolean(r.isSample),
+    savedAt: r.savedAt,
+    liveProjectId: r.liveProjectId || null,
+    apiMode: r.apiMode || 'mock',
+    source: r.source || (r.liveProjectId ? 'server' : 'local'),
+    masterName: r.masterName || '',
+    clipCount: r.clipCount || 0,
+    variantCount: r.variantCount || 0,
+    bpm: r.bpm || null,
+    duration: r.duration || null,
+    hasAnalysis: Boolean(r.hasAnalysis),
+    insightsDone: Boolean(r.insightsDone),
+  };
+}
+
 /**
- * Save active workspace state (staged files + active project snapshot).
+ * Merge local IndexedDB saved projects with backend disk projects (GET /api/projects).
  */
-export async function saveArchiveCache({
-  archiveKey = null,
-  liveProjectId = null,
-  apiMode = null,
-  masterFile = null,
-  clipFiles = [],
-  project = null,
-  variants = [],
-}) {
+export function mergeProjectSummaries(localList, serverList) {
+  const byKey = new Map();
+
+  for (const item of localList || []) {
+    byKey.set(item.archiveKey, summarizeRecord(item));
+  }
+
+  for (const srv of serverList || []) {
+    const key = `live_${srv.id}`;
+    const existing = byKey.get(key);
+    byKey.set(key, {
+      archiveKey: key,
+      title: srv.title || existing?.title || srv.masterName || srv.id,
+      isSample: existing?.isSample ?? false,
+      savedAt: Math.max(srv.savedAt || 0, existing?.savedAt || 0),
+      liveProjectId: srv.id,
+      apiMode: 'live',
+      source: 'server',
+      masterName: srv.masterName || existing?.masterName || '',
+      clipCount: srv.clipCount ?? existing?.clipCount ?? 0,
+      variantCount: Math.max(srv.variantCount ?? 0, existing?.variantCount ?? 0),
+      bpm: srv.bpm ?? existing?.bpm ?? null,
+      duration: srv.duration ?? existing?.duration ?? null,
+      hasAnalysis: Boolean(srv.hasAnalysis || existing?.hasAnalysis),
+      insightsDone: Boolean(existing?.insightsDone),
+    });
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+}
+
+/**
+ * Save active workspace state (Archive + Analysis + Variants + Insights).
+ */
+export async function saveArchiveCache(input) {
   try {
-    await runTx(KV_STORE, 'readwrite', (store) =>
-      store.put(
-        {
-          savedAt: Date.now(),
-          archiveKey,
-          liveProjectId,
-          apiMode,
-          masterFile: masterFile || null,
-          clipFiles: Array.isArray(clipFiles) ? clipFiles : [],
-          project: stripBlobUrls(project),
-          variants: stripVariantBlobUrls(variants),
-        },
-        ACTIVE_KEY
-      )
-    );
+    await runTx(KV_STORE, 'readwrite', (store) => store.put(buildRecord(input), ACTIVE_KEY));
   } catch {
     // Ignore storage quota or private-mode restrictions gracefully
   }
@@ -178,42 +246,11 @@ export async function clearArchiveCache() {
 }
 
 /**
- * Save (or update) a project entry in the multi-project archive history.
+ * Save (or update) a complete project snapshot in the multi-project archive history.
  */
-export async function saveProjectToHistory({
-  archiveKey,
-  liveProjectId = null,
-  apiMode = null,
-  masterFile = null,
-  clipFiles = [],
-  project = null,
-  variants = [],
-}) {
-  if (!archiveKey) return null;
-  const cleanProject = stripBlobUrls(project);
-  const cleanVariants = stripVariantBlobUrls(variants);
-  const clipCount = Math.max(cleanProject?.clips?.length || 0, (clipFiles || []).length);
-  const masterName = cleanProject?.master?.name || masterFile?.name || '';
-  const title = cleanProject?.title || masterName.replace(/\.[^.]+$/, '') || 'Proiect fără titlu';
-
-  const record = {
-    archiveKey,
-    title,
-    savedAt: Date.now(),
-    liveProjectId,
-    apiMode: apiMode || 'mock',
-    masterName,
-    clipCount,
-    variantCount: cleanVariants.length,
-    bpm: cleanProject?.analysis?.bpm || null,
-    duration: cleanProject?.analysis?.duration || null,
-    hasAnalysis: Boolean(cleanProject?.analysis),
-    masterFile: masterFile || null,
-    clipFiles: Array.isArray(clipFiles) ? clipFiles : [],
-    project: cleanProject,
-    variants: cleanVariants,
-  };
-
+export async function saveProjectToHistory(input) {
+  if (!input?.archiveKey) return null;
+  const record = buildRecord(input);
   try {
     await runTx(PROJECTS_STORE, 'readwrite', (store) => store.put(record));
     return summarizeRecord(record);
@@ -222,24 +259,29 @@ export async function saveProjectToHistory({
   }
 }
 
-function summarizeRecord(r) {
-  return {
-    archiveKey: r.archiveKey,
-    title: r.title,
-    savedAt: r.savedAt,
-    liveProjectId: r.liveProjectId,
-    apiMode: r.apiMode,
-    masterName: r.masterName,
-    clipCount: r.clipCount,
-    variantCount: r.variantCount,
-    bpm: r.bpm,
-    duration: r.duration,
-    hasAnalysis: r.hasAnalysis,
-  };
+/**
+ * Rename a saved project in IndexedDB history.
+ */
+export async function renameSavedProject(archiveKey, newTitle) {
+  try {
+    const rec = await runTx(PROJECTS_STORE, 'readonly', (store) => store.get(archiveKey));
+    if (!rec) return null;
+    const trimmed = newTitle.trim();
+    const updated = {
+      ...rec,
+      title: trimmed || rec.title,
+      savedAt: Date.now(),
+      project: rec.project ? { ...rec.project, title: trimmed || rec.project.title } : rec.project,
+    };
+    await runTx(PROJECTS_STORE, 'readwrite', (store) => store.put(updated));
+    return summarizeRecord(updated);
+  } catch {
+    return null;
+  }
 }
 
 /**
- * List lightweight summaries of all archived projects, newest first.
+ * List lightweight summaries of all locally archived projects, newest first.
  */
 export async function listSavedProjects() {
   try {
@@ -253,7 +295,7 @@ export async function listSavedProjects() {
 }
 
 /**
- * Load a full archived project record (including cached File blobs) by key.
+ * Load a full archived project record (including cached File blobs & all step states) by key.
  */
 export async function loadSavedProject(archiveKey) {
   try {

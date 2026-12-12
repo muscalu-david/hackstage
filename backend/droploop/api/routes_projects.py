@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from droploop import pipeline, storage
 from droploop.config import SAMPLES_DIR
 from droploop.ingest.probe import VIDEO_EXTS
-from droploop.models import Project
+from droploop.models import CAMEL, Project
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -92,9 +92,70 @@ def create_project(
     return pipeline.register_inputs(p, master_path.name)
 
 
+class ProjectSummary(BaseModel):
+    model_config = CAMEL
+    id: str
+    title: str
+    status: str
+    saved_at: float
+    master_name: str = ""
+    clip_count: int = 0
+    variant_count: int = 0
+    has_analysis: bool = False
+    bpm: float | None = None
+    duration: float | None = None
+
+
+class RenameRequest(BaseModel):
+    title: str
+
+
+@router.get("", response_model=list[ProjectSummary], response_model_by_alias=True)
+def list_projects() -> list[ProjectSummary]:
+    """List all saved projects on disk (data/projects/*/project.json), newest first."""
+    summaries: list[ProjectSummary] = []
+    for pid in storage.list_ids():
+        try:
+            p = storage.load(pid)
+            mtime_ms = (storage.project_dir(pid) / "project.json").stat().st_mtime * 1000
+        except Exception:
+            log.warning("skipping unreadable project %s", pid)
+            continue
+        master_name = p.master.name if p.master else ""
+        summaries.append(
+            ProjectSummary(
+                id=p.id,
+                title=p.title or master_name or p.id,
+                status=p.status,
+                saved_at=mtime_ms,
+                master_name=master_name,
+                clip_count=len(p.clips),
+                variant_count=len(p.variants),
+                has_analysis=p.analysis is not None,
+                bpm=round(p.analysis.bpm) if p.analysis else None,
+                duration=p.analysis.duration if p.analysis else None,
+            )
+        )
+    return summaries
+
+
 @router.get("/{project_id}", response_model=Project, response_model_by_alias=True)
 def get_project(project_id: str) -> Project:
     return get_or_404(project_id)
+
+
+@router.patch("/{project_id}", response_model=Project, response_model_by_alias=True)
+def rename_project(project_id: str, body: RenameRequest) -> Project:
+    p = get_or_404(project_id)
+    p.title = body.title.strip()
+    return storage.save(p)
+
+
+@router.delete("/{project_id}", status_code=204)
+def delete_project(project_id: str) -> None:
+    p = get_or_404(project_id)
+    ensure_idle(p)
+    storage.delete(project_id)
 
 
 class AnalyzeRequest(BaseModel):

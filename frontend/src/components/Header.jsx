@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export const STEPS = [
   { n: 1, label: 'Arhivă' },
   { n: 2, label: 'Analiză' },
@@ -11,11 +13,28 @@ export default function Header({
   title,
   mode,
   savedCount = 0,
+  isSaved = false,
   onSelectStep,
+  onRenameTitle,
   onOpenArchive,
   onSample,
   busy,
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title || '');
+
+  useEffect(() => {
+    if (!editing) setDraft(title || '');
+  }, [title, editing]);
+
+  const commit = () => {
+    setEditing(false);
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== title) {
+      onRenameTitle?.(trimmed);
+    }
+  };
+
   return (
     <header className="topbar">
       <div className="topbar-in">
@@ -41,8 +60,38 @@ export default function Header({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <span className="lbl">Proiect</span>
-          <span className="project-title">{title || 'niciun proiect încă'}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="lbl">Proiect</span>
+            {isSaved && <span className="saved-dot">Salvat ✓</span>}
+          </div>
+          {editing ? (
+            <input
+              className="title-input"
+              value={draft}
+              autoFocus
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commit();
+                if (e.key === 'Escape') {
+                  setDraft(title || '');
+                  setEditing(false);
+                }
+              }}
+              aria-label="Nume proiect"
+            />
+          ) : (
+            <button
+              type="button"
+              className="project-title-btn"
+              onClick={() => title && setEditing(true)}
+              disabled={!title}
+              title={title ? 'Click pentru a redenumi proiectul' : undefined}
+            >
+              <span className="project-title">{title || 'niciun proiect încă'}</span>
+              {title && <span className="edit-hint">✎</span>}
+            </button>
+          )}
         </div>
 
         <nav className="steps" aria-label="Pași (navigare liberă)">
