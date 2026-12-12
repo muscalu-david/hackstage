@@ -54,11 +54,28 @@ export default function VariantGrid({ variants, selected, onSelect, onNotify }) 
                   aria-label={`Previzualizează ${v.name}`}
                 >
                   {v.video_url ? (
-                    <video src={v.video_url} poster={v.thumbnail_url || undefined} muted preload="metadata" />
+                    <video
+                      src={v.video_url}
+                      poster={v.thumbnail_url || undefined}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+                      }}
+                    />
                   ) : v.thumbnail_url ? (
                     <img src={v.thumbnail_url} alt={v.name} className="frame-media" />
                   ) : first?.url ? (
-                    <video src={first.url} muted preload="metadata" />
+                    <video
+                      src={first.url}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+                      }}
+                    />
                   ) : null}
 
                   {!v.video_url && <div className="cap">{v.text}</div>}

@@ -170,7 +170,15 @@ export default function UploadZone({
                 <div key={`staged-${key}`} className="clip fade-in" title={f.name}>
                   <div className="clip-thumb">
                     {previewUrl ? (
-                      <video src={previewUrl} muted preload="metadata" />
+                      <video
+                        src={previewUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        onLoadedMetadata={(e) => {
+                          if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+                        }}
+                      />
                     ) : (
                       <span className="thumb-fallback">VID</span>
                     )}
@@ -215,7 +223,15 @@ export default function UploadZone({
                     {c.thumbnail_url ? (
                       <img src={c.thumbnail_url} alt="" />
                     ) : videoSrc ? (
-                      <video src={videoSrc} muted preload="metadata" />
+                      <video
+                        src={videoSrc}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        onLoadedMetadata={(e) => {
+                          if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.1;
+                        }}
+                      />
                     ) : (
                       <span className="thumb-fallback">{c.kind === 'crowd' ? 'CR' : c.kind === 'backstage' ? 'BS' : 'LV'}</span>
                     )}

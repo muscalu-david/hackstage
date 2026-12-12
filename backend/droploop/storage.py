@@ -8,6 +8,7 @@ import logging
 import re
 import shutil
 from pathlib import Path
+from urllib.parse import quote
 
 from droploop.config import PROJECTS_DIR
 from droploop.models import Project
@@ -41,7 +42,7 @@ def output_dir(project_id: str) -> Path:
 
 def file_url(project_id: str, rel_path: str) -> str:
     """Browser URL of a file inside the project folder (served by the API under /files)."""
-    return f"/files/{project_id}/{rel_path}"
+    return f"/files/{quote(project_id, safe='')}/{quote(rel_path, safe='/')}"
 
 
 def exists(project_id: str) -> bool:

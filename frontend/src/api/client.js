@@ -70,6 +70,22 @@ export function setApiMode(mode) {
 }
 
 /**
+ * Safely encodes /files/... URLs (handles spaces, parentheses, diacritics in WhatsApp/phone names)
+ * without double-encoding already percent-encoded URLs or touching blob: URLs.
+ * @param {string | null | undefined} url
+ * @returns {string | null}
+ */
+function safeMediaUrl(url) {
+  if (!url) return null;
+  if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+  try {
+    return encodeURI(decodeURI(url));
+  } catch {
+    return encodeURI(url);
+  }
+}
+
+/**
  * Formats seconds as M:SS.
  * @param {number} seconds
  * @returns {string}
@@ -200,7 +216,7 @@ function normalizeClip(c) {
   return {
     id: c.id,
     name: c.name,
-    url: c.url || null,
+    url: safeMediaUrl(c.url),
     thumbnail_url: null,
     status: c.status === 'error' ? 'failed' : c.status,
     duration: c.file?.duration ?? undefined,
@@ -251,7 +267,7 @@ function normalizeVariant(v, clipsById, words = []) {
     hashtags: [],
     params: v.params || '',
     shots,
-    video_url: v.outputUrl || null,
+    video_url: safeMediaUrl(v.outputUrl),
     thumbnail_url: null,
     status: v.outputUrl ? 'ready' : 'rendering',
     corrected: Boolean(v.correctedFrom),
@@ -284,7 +300,7 @@ function normalizeProject(raw) {
     title: raw.title || raw.master?.name || 'DropLoop',
     master: {
       name: raw.master?.name || '',
-      url: raw.master?.url || null,
+      url: safeMediaUrl(raw.master?.url),
       duration: raw.master?.duration ?? analysis?.duration,
       bpm: analysis?.bpm,
       peaks: analysis?.peaks,

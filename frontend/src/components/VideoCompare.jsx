@@ -5,6 +5,7 @@ import { fmt } from '../api/client.js';
 // Suportă atât video randat real (/files/...mp4), cât și previzualizare live pe planul de shot-uri.
 export default function VideoCompare({ project, source, jumpToShot, onActiveShotChange }) {
   const [t, setT] = useState(0);
+  const [seekSeq, setSeekSeq] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [audioSide, setAudioSide] = useState('out'); // 'raw' | 'out'
   const [beat, setBeat] = useState(0);
@@ -45,6 +46,7 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
   useEffect(() => {
     setT(0);
     setPlaying(false);
+    setSeekSeq((n) => n + 1);
     if (outVideoRef.current) {
       outVideoRef.current.pause();
       outVideoRef.current.currentTime = 0;
@@ -61,24 +63,29 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
     if (!target) return;
     const nt = Math.max(0, target.start - hookStart);
     setT(nt);
+    setSeekSeq((n) => n + 1);
     if (outVideoRef.current) outVideoRef.current.currentTime = nt;
     if (masterAudioRef.current) masterAudioRef.current.currentTime = hookStart + nt;
   }, [jumpToShot, shots, hookStart]);
 
-  // Master audio sync for unrendered plan preview (when user uploaded an audio file or backend serves master url)
+  // Master audio sync for unrendered plan preview
   useEffect(() => {
     const audio = masterAudioRef.current;
     if (!audio || hasRenderedVideo || !project?.master?.url) return;
     audio.muted = audioSide !== 'out';
     if (playing) {
       if (Math.abs(audio.currentTime - (hookStart + t)) > 0.35) {
-        audio.currentTime = hookStart + t;
+        try {
+          audio.currentTime = hookStart + t;
+        } catch {
+          // ignore before metadata
+        }
       }
       audio.play().catch(() => {});
     } else {
       audio.pause();
     }
-  }, [playing, audioSide, hasRenderedVideo, project?.master?.url, hookStart]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [playing, audioSide, hasRenderedVideo, project?.master?.url, hookStart, seekSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Real rendered MP4 playback control
   useEffect(() => {
@@ -92,7 +99,7 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
     }
   }, [playing, audioSide, hasRenderedVideo]);
 
-  // Clock for simulated/shot-based playback (or when no rendered video)
+  // Clock for shot-based preview (when no rendered MP4 yet)
   useEffect(() => {
     if (!playing || hasRenderedVideo) return;
     t0.current = performance.now() - t * 1000;
@@ -120,6 +127,7 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
   const toggle = () => {
     if (!playing && t >= total - 0.05) {
       setT(0);
+      setSeekSeq((n) => n + 1);
       if (outVideoRef.current) outVideoRef.current.currentTime = 0;
       if (masterAudioRef.current) masterAudioRef.current.currentTime = hookStart;
     }
@@ -129,6 +137,7 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
   const seek = (nt) => {
     const clamped = Math.max(0, Math.min(total, nt));
     setT(clamped);
+    setSeekSeq((n) => n + 1);
     t0.current = performance.now() - clamped * 1000;
     if (outVideoRef.current) outVideoRef.current.currentTime = clamped;
     if (masterAudioRef.current) masterAudioRef.current.currentTime = hookStart + clamped;
@@ -183,7 +192,8 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
                 playing={playing}
                 muted={audioSide !== 'raw'}
                 offsetSec={rawClip.align?.clip_start || 0}
-                playbackT={t}
+                seekTarget={t}
+                seekSeq={seekSeq}
               />
             ) : rawClip?.thumbnail_url ? (
               <img src={rawClip.thumbnail_url} alt={rawClip.name} className="frame-media" />
@@ -211,7 +221,10 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
                   aria-label="Alege clipul brut pentru comparație"
                   className="mini-select"
                   value={rawClip?.id || ''}
-                  onChange={(e) => setRawClipId(e.target.value)}
+                  onChange={(e) => {
+                    setRawClipId(e.target.value);
+                    setSeekSeq((n) => n + 1);
+                  }}
                 >
                   {rawCandidates.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -234,7 +247,13 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
                 ref={outVideoRef}
                 src={source.videoUrl}
                 className="frame-media"
+                preload="auto"
                 playsInline
+                onLoadedMetadata={(e) => {
+                  if (!playing && e.currentTarget.currentTime === 0) {
+                    e.currentTarget.currentTime = 0.05;
+                  }
+                }}
                 onTimeUpdate={(e) => {
                   const ct = e.currentTarget.currentTime;
                   setT(ct);
@@ -243,7 +262,13 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
                 onEnded={() => setPlaying(false)}
               />
             ) : cur?.url ? (
-              <ShotVideo key={cur.i} url={cur.url} startAt={cur.clip_start || 0} playing={playing} />
+              <ShotVideo
+                url={cur.url}
+                shotIndex={cur.i}
+                startAt={cur.clip_start || 0}
+                playing={playing}
+                seekSeq={seekSeq}
+              />
             ) : (
               <div
                 className="frame-placeholder"
@@ -295,50 +320,70 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
   );
 }
 
-function SyncedRawVideo({ url, playing, muted, offsetSec, playbackT }) {
+function SyncedRawVideo({ url, playing, muted, offsetSec, seekTarget, seekSeq }) {
   const ref = useRef(null);
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.muted = muted;
+    if (ref.current) ref.current.muted = muted;
   }, [muted]);
 
+  // Only seek on explicit user scrub / reset / clip change — NEVER on every 60fps tick!
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const target = offsetSec + playbackT;
-    if (!playing || Math.abs(el.currentTime - target) > 0.6) {
+    const applySeek = () => {
+      if (!Number.isFinite(el.duration) || el.duration <= 0) return;
+      const target = (offsetSec + seekTarget) % el.duration;
       try {
-        if (el.readyState >= 1 && Number.isFinite(el.duration) && el.duration > 0) {
-          el.currentTime = target % el.duration;
-        }
+        el.currentTime = target > 0 ? target : Math.min(0.05, el.duration / 2);
       } catch {
-        // ignore seek before metadata
+        // ignore seek error before ready
       }
-    }
+    };
+    if (el.readyState >= 1) applySeek();
+    else el.addEventListener('loadedmetadata', applySeek, { once: true });
+  }, [url, offsetSec, seekSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
     if (playing) el.play().catch(() => {});
     else el.pause();
-  }, [playing, offsetSec, playbackT]);
+  }, [playing, url]);
 
-  return <video ref={ref} src={url} playsInline loop />;
+  return <video ref={ref} src={url} className="frame-media" preload="auto" playsInline loop />;
 }
 
-function ShotVideo({ url, startAt, playing }) {
+function ShotVideo({ url, shotIndex, startAt, playing, seekSeq }) {
   const ref = useRef(null);
+
+  // Persistent <video> element: seeks cleanly when the shot changes without remounting or killing HTTP buffers.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const apply = () => {
-      if (startAt > 0 && Number.isFinite(el.duration) && el.duration > 0) {
-        el.currentTime = startAt % el.duration;
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        const target = startAt > 0 ? startAt % el.duration : Math.min(0.05, el.duration / 2);
+        if (Math.abs(el.currentTime - target) > 0.35) {
+          try {
+            el.currentTime = target;
+          } catch {
+            // ignore
+          }
+        }
       }
       if (playing) el.play().catch(() => {});
     };
     if (el.readyState >= 1) apply();
     else el.addEventListener('loadedmetadata', apply, { once: true });
-    return () => el.pause();
-  }, [url, startAt, playing]);
+  }, [url, shotIndex, startAt, seekSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <video ref={ref} src={url} muted playsInline />;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (playing) el.play().catch(() => {});
+    else el.pause();
+  }, [playing, url]);
+
+  return <video ref={ref} src={url} className="frame-media" preload="auto" muted playsInline loop />;
 }
