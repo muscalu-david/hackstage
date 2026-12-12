@@ -100,6 +100,24 @@ button.chip:disabled { opacity: .45; cursor: default; }
   padding-top: 8px; border-top: 1px solid var(--line);
 }
 
+/* project archive button & modal */
+.archive-btn { display: inline-flex; align-items: center; gap: 8px; }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 50; background: #000000a8; backdrop-filter: blur(4px);
+  display: flex; justify-content: flex-end; align-items: stretch;
+}
+.modal-panel {
+  width: min(520px, 100%); background: var(--panel); border-left: 1px solid var(--line);
+  padding: 24px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+  box-shadow: -12px 0 40px #0009;
+}
+.archive-list { display: flex; flex-direction: column; gap: 10px; }
+.archive-item {
+  display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.archive-item.active { border-color: var(--accent); background: #201918; }
+
 /* upload */
 .drop {
   border: 1px dashed #3a3f48; border-radius: 12px; padding: 14px;

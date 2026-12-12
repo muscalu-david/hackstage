@@ -5,7 +5,17 @@ export const STEPS = [
   { n: 4, label: 'Insights' },
 ];
 
-export default function Header({ activeStep, completed, title, mode, onSelectStep, onSample, busy }) {
+export default function Header({
+  activeStep,
+  completed,
+  title,
+  mode,
+  savedCount = 0,
+  onSelectStep,
+  onOpenArchive,
+  onSample,
+  busy,
+}) {
   return (
     <header className="topbar">
       <div className="topbar-in">
@@ -64,9 +74,23 @@ export default function Header({ activeStep, completed, title, mode, onSelectSte
           </button>
         </nav>
 
-        <button type="button" className="btn" onClick={onSample} disabled={busy}>
-          Load sample project
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn archive-btn"
+            onClick={onOpenArchive}
+            title="Deschide proiectele salvate"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M3 7h18M5 7v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 11h6M2 4h20v3H2z" />
+            </svg>
+            Arhivă{savedCount > 0 ? ` (${savedCount})` : ''}
+          </button>
+
+          <button type="button" className="btn" onClick={onSample} disabled={busy}>
+            Load sample project
+          </button>
+        </div>
       </div>
     </header>
   );
