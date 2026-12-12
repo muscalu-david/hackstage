@@ -1,0 +1,119 @@
+"""Create, read and analyse projects."""
+
+import logging
+import shutil
+import uuid
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from droploop import pipeline, storage
+from droploop.config import SAMPLES_DIR
+from droploop.ingest.probe import VIDEO_EXTS
+from droploop.models import Project
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg"}
+
+
+def get_or_404(project_id: str) -> Project:
+    try:
+        return storage.load(project_id)
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(404, f"project {project_id} not found") from e
+
+
+def ensure_idle(p: Project) -> None:
+    if p.status in ("analyzing", "rendering"):
+        raise HTTPException(409, f"project is busy ({p.status})")
+
+
+def save_upload(upload: UploadFile, dest_dir: Path) -> Path:
+    """Write an upload into the project. Only the file name is kept (no paths)."""
+    name = Path(upload.filename or "").name
+    if not name:
+        raise HTTPException(400, "file without a name")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / name
+    with dest.open("wb") as f:
+        shutil.copyfileobj(upload.file, f)
+    return dest
+
+
+def sample_files() -> tuple[Path, list[Path]]:
+    """The organizers' material in data/samples/: one audio master + clips/ (or loose videos)."""
+    masters = sorted(p for p in SAMPLES_DIR.glob("*") if p.suffix.lower() in AUDIO_EXTS)
+    clip_dir = SAMPLES_DIR / "clips" if (SAMPLES_DIR / "clips").is_dir() else SAMPLES_DIR
+    clips = sorted(p for p in clip_dir.glob("*") if p.suffix.lower() in VIDEO_EXTS)
+    if not masters or not clips:
+        raise HTTPException(
+            400, "data/samples/ needs an audio master and video clips (in data/samples/clips/)"
+        )
+    return masters[0], clips
+
+
+@router.post("", response_model=Project, response_model_by_alias=True)
+def create_project(
+    master: Annotated[UploadFile | None, File(description="studio master (audio)")] = None,
+    clips: Annotated[list[UploadFile] | None, File(description="raw clips (video)")] = None,
+    sample: Annotated[bool, Form(description="use data/samples/ instead of uploads")] = False,
+    title: Annotated[str, Form()] = "",
+    project_id: Annotated[str | None, Form()] = None,
+) -> Project:
+    """Upload the master and the clips (or `sample=true`). Then call /analyze."""
+    pid = project_id or uuid.uuid4().hex[:8]
+    if sample:
+        sample_master, sample_clips = sample_files()
+        try:
+            return pipeline.create_project(pid, sample_master, sample_clips, title)
+        except FileExistsError as e:
+            raise HTTPException(409, str(e)) from e
+
+    if master is None or Path(master.filename or "").suffix.lower() not in AUDIO_EXTS:
+        raise HTTPException(400, f"master must be audio: {', '.join(sorted(AUDIO_EXTS))}")
+    videos = [c for c in clips or [] if Path(c.filename or "").suffix.lower() in VIDEO_EXTS]
+    if not videos:
+        raise HTTPException(400, "upload at least one video clip")
+    try:
+        p = storage.create(pid, title)
+    except FileExistsError as e:
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    master_path = save_upload(master, storage.input_dir(pid))
+    for c in videos:
+        save_upload(c, storage.clips_dir(pid))
+    return pipeline.register_inputs(p, master_path.name)
+
+
+@router.get("/{project_id}", response_model=Project, response_model_by_alias=True)
+def get_project(project_id: str) -> Project:
+    return get_or_404(project_id)
+
+
+class AnalyzeRequest(BaseModel):
+    use_llm: bool = True
+    use_lyrics: bool = True
+
+
+def _run(fn, *args, **kwargs) -> None:  # noqa: ANN001 - background wrapper
+    try:
+        fn(*args, **kwargs)
+    except Exception:  # already recorded in project.json by the pipeline
+        log.exception("background job failed")
+
+
+@router.post("/{project_id}/analyze", response_model=Project, response_model_by_alias=True)
+def analyze(project_id: str, tasks: BackgroundTasks, body: AnalyzeRequest | None = None) -> Project:
+    """Start the analysis in the background. Poll GET /api/projects/{id}."""
+    p = get_or_404(project_id)
+    ensure_idle(p)
+    body = body or AnalyzeRequest()
+    p.status, p.error = "analyzing", None
+    storage.save(p)
+    tasks.add_task(_run, pipeline.analyze, project_id, body.use_llm, body.use_lyrics)
+    return p

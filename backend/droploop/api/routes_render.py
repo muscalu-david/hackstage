@@ -1,0 +1,59 @@
+"""Make and render variants."""
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from pydantic import BaseModel, Field
+
+from droploop import pipeline, storage
+from droploop.api.routes_projects import _run, ensure_idle, get_or_404
+from droploop.models import Hook, Project
+
+router = APIRouter(prefix="/api/projects", tags=["render"])
+
+
+class HookChoice(BaseModel):
+    """A hook picked in the UI: one of the detected ones (by id) or a hand-made range."""
+
+    id: str | None = None
+    start: float
+    end: float
+
+
+class RenderRequest(BaseModel):
+    count: int = Field(5, ge=1, le=20)
+    langs: list[str] = ["ro", "en", "es"]
+    export: bool = False  # 1080x1920 instead of the 720x1280 preview
+    use_llm: bool = True
+    hook: HookChoice | None = None
+
+
+@router.post("/{project_id}/render", response_model=Project, response_model_by_alias=True)
+def render(project_id: str, tasks: BackgroundTasks, body: RenderRequest | None = None) -> Project:
+    """Start rendering in the background. Variants appear in the project when done."""
+    p = get_or_404(project_id)
+    ensure_idle(p)
+    if p.analysis is None:
+        raise HTTPException(409, "analyze the project first")
+    body = body or RenderRequest()
+    langs = [x.strip().lower() for x in body.langs if x.strip()] or ["ro"]
+
+    hook = None
+    if body.hook:
+        if body.hook.end - body.hook.start < 2:
+            raise HTTPException(400, "the hook must be at least 2 seconds long")
+        detected = next((h for h in p.analysis.hooks if h.id == body.hook.id), None)
+        same_range = (
+            detected
+            and abs(detected.start - body.hook.start) < 0.05
+            and abs(detected.end - body.hook.end) < 0.05
+        )
+        hook = detected if same_range else Hook(
+            id="manual", start=body.hook.start, end=body.hook.end, score=0.0,
+            reason="Ales manual pe timeline.",
+        )  # fmt: skip
+
+    p.status, p.error = "rendering", None
+    storage.save(p)
+    tasks.add_task(
+        _run, pipeline.render, project_id, body.count, langs, body.export, body.use_llm, hook
+    )
+    return p
