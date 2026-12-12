@@ -17,7 +17,9 @@ from droploop.models import Project
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg"}
+AUDIO_EXTS = {
+    ".wav", ".mp3", ".mpeg", ".mpga", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aif", ".aiff"
+}  # fmt: skip  (.mpeg: WhatsApp audio exports are mp3 with that name)
 
 
 def get_or_404(project_id: str) -> Project:

@@ -52,7 +52,7 @@ export default function UploadZone({ project, progress, onFiles, onSample }) {
           ref={input}
           type="file"
           multiple
-          accept="video/*,audio/*,.mov,.mp4,.m4v,.webm,.wav,.mp3,.flac,.m4a,.aiff"
+          accept="video/*,audio/*,.mov,.mp4,.m4v,.webm,.wav,.mp3,.mpeg,.flac,.m4a,.aac,.ogg,.opus,.aiff"
           hidden
           onChange={(e) => take(e.target.files)}
         />

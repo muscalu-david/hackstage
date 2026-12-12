@@ -367,7 +367,9 @@ async function waitForJob(projectId, failMessage, onUpdate, signal) {
 export async function createProject(files) {
   const form = new FormData();
   if (files && files.length > 0) {
-    const isAudio = (f) => f.type?.startsWith('audio/') || /\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(f.name);
+    // by extension first: WhatsApp voice/audio exports are mp3 named .mpeg (browser says video/mpeg)
+    const isAudio = (f) =>
+      /\.(wav|mp3|mpeg|mpga|flac|m4a|aac|ogg|opus|aif|aiff)$/i.test(f.name) || f.type?.startsWith('audio/');
     const master = files.find(isAudio);
     if (!master) throw new Error('Adaugă și masterul de studio (un fișier audio).');
     form.append('master', master);
