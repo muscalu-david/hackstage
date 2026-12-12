@@ -297,7 +297,7 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
             <div className="muted" style={{ fontSize: 12 }}>
               {canPlay
                 ? `audio de studio · shot ${cur ? cur.i + 1 : 0}/${shots.length} · ${cur?.lip ? 'lip-sync' : 'B-roll'}`
-                : 'încarcă un proiect sau sample pentru redare sincronizată'}
+                : 'creează un proiect pentru redare sincronizată'}
             </div>
           </figcaption>
         </figure>

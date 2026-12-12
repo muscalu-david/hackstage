@@ -125,7 +125,7 @@ export default function GeneratePanel({
       <div className="muted" style={{ fontSize: 13 }}>
         {hasAnalysis
           ? 'Footage real al artistului + audio de studio + etichetă „AI-assisted edit”.'
-          : 'Nu ai încă un proiect analizat — poți explora parametrii sau genera direct pe proiectul demo.'}
+          : 'Creează și analizează mai întâi un proiect pentru a genera variante video.'}
       </div>
 
       <button
@@ -149,7 +149,7 @@ export default function GeneratePanel({
         ) : hasAnalysis ? (
           `Generează ${count} ${count === 1 ? 'variantă' : 'variante'}`
         ) : (
-          `Încarcă demo & generează ${count} ${count === 1 ? 'variantă' : 'variante'}`
+          '+ Creează proiect pentru generare'
         )}
       </button>
     </section>

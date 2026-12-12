@@ -12,6 +12,7 @@ export default function UploadZone({
   stagedMaster,
   stagedClips = [],
   hasDirtyStaged = false,
+  embedded = false,
   progress,
   onFiles,
   onAnalyzeStaged,
@@ -54,16 +55,22 @@ export default function UploadZone({
   const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
 
   return (
-    <section id="section-archive" className="panel" style={{ flex: '1 1 360px' }}>
-      <div className="panel-head">
-        <h2 className="h2">Arhivă</h2>
-        {hasAnyArchive && (
-          <span className="chip">
-            {totalClipsCount} {totalClipsCount === 1 ? 'clip' : 'clipuri'}
-            {syncedCount > 0 ? ` · ${syncedCount} lip-sync` : masterName ? ' · 1 master' : ''}
-          </span>
-        )}
-      </div>
+    <section
+      id="section-archive"
+      className={embedded ? 'upload-embedded' : 'panel'}
+      style={embedded ? undefined : { flex: '1 1 360px' }}
+    >
+      {!embedded && (
+        <div className="panel-head">
+          <h2 className="h2">Fișiere proiect</h2>
+          {hasAnyArchive && (
+            <span className="chip">
+              {totalClipsCount} {totalClipsCount === 1 ? 'clip' : 'clipuri'}
+              {syncedCount > 0 ? ` · ${syncedCount} lip-sync` : masterName ? ' · 1 master' : ''}
+            </span>
+          )}
+        </div>
+      )}
 
       <div
         className={`drop ${over ? 'over' : ''}`}

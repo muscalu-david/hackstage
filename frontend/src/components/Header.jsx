@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 
 export const STEPS = [
-  { n: 1, label: 'Arhivă' },
-  { n: 2, label: 'Analiză' },
-  { n: 3, label: 'Variante' },
-  { n: 4, label: 'Insights' },
+  { n: 1, label: 'Analiză' },
+  { n: 2, label: 'Generare' },
+  { n: 3, label: 'Insights' },
 ];
 
 export default function Header({
@@ -18,10 +17,10 @@ export default function Header({
   saving = false,
   onSelectStep,
   onRenameTitle,
+  onCreateProject,
   onSaveDraft,
   onDiscardDraft,
   onOpenArchive,
-  onSample,
   busy,
 }) {
   const [editing, setEditing] = useState(false);
@@ -132,6 +131,16 @@ export default function Header({
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`btn small ${!hasContent ? 'primary' : ''}`}
+            onClick={onCreateProject}
+            disabled={busy}
+            title="Încarcă master audio și clipuri video"
+          >
+            + Creează proiect
+          </button>
+
           {hasContent && (
             <>
               <button
@@ -165,10 +174,6 @@ export default function Header({
               <path d="M3 7h18M5 7v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 11h6M2 4h20v3H2z" />
             </svg>
             Proiectele mele{savedCount > 0 ? ` (${savedCount})` : ''}
-          </button>
-
-          <button type="button" className="btn small" onClick={onSample} disabled={busy}>
-            Load sample
           </button>
         </div>
       </div>
