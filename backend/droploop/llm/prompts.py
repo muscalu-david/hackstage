@@ -99,14 +99,3 @@ one box around the performers on stage (the singers or band, from the top of the
 to their feet), as fractions of that frame: x and y from the top-left corner, w and h, all
 0..1. Leave out the audience in front of the camera and big screens behind the stage.
 If a frame shows no performers, box the stage itself."""
-
-STAGE_SYSTEM = """\
-You locate the performers in frames of phone videos filmed at concerts, so an editor can
-crop out the crowd in front. Describe positions only; never identify anyone."""
-
-STAGE_PROMPT = """\
-These are {n} frames from one phone video of a concert. For each frame, in order, give
-one box around the performers on stage (the singers or band, from the top of their heads
-to their feet), as fractions of that frame: x and y from the top-left corner, w and h, all
-0..1. Leave out the audience in front of the camera and big screens behind the stage.
-If a frame shows no performers, box the stage itself."""
