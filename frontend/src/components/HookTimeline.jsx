@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fmt } from '../api/client.js';
+import { findMulticamWindow, fmt } from '../api/client.js';
 
 const MAX_BARS = 160;
 
@@ -65,7 +65,7 @@ function triggerSynthBeat(ctx, beatIdx, energy) {
 export default function HookTimeline({
   analysis,
   masterUrl,
-  clips,
+  clips = [],
   hook,
   plan,
   activeShotIdx = -1,
@@ -75,6 +75,7 @@ export default function HookTimeline({
   onCreateProject,
 }) {
   const bars = useMemo(() => downsamplePeaks(analysis?.peaks), [analysis?.peaks]);
+  const mcWindow = useMemo(() => findMulticamWindow(clips || []), [clips]);
   const [playing, setPlaying] = useState(false);
   const [playhead, setPlayhead] = useState(null);
   const [range, setRange] = useState(null); // { start, end }
@@ -263,7 +264,7 @@ export default function HookTimeline({
   };
 
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => fmt(f * duration));
-  const aligned = clips.filter((c) => c.align && c.status === 'ok');
+  const aligned = (clips || []).filter((c) => c.align && c.status === 'ok');
   const shownHooks = hook?.id === 'manual' ? [...hooks, hook] : hooks;
   const lyricsText = hook?.lyrics || analysis.lyrics;
   const hookBars = hook ? Math.max(1, Math.round((hook.end - hook.start) / barDuration)) : 8;
@@ -284,6 +285,28 @@ export default function HookTimeline({
             <i style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--broll)' }} />
             B-roll
           </span>
+          {mcWindow && (
+            <button
+              type="button"
+              className="chip on"
+              title="Selectează și ascultă zona unde mai multe camere au filmat simultan"
+              onClick={() => {
+                const start = Math.max(0, mcWindow.start);
+                const end = Math.min(duration, mcWindow.end, start + 16);
+                onManualHook?.({
+                  id: 'manual',
+                  start: Number(start.toFixed(2)),
+                  end: Number(end.toFixed(2)),
+                  score: 0.95,
+                  reason: `Zonă Multi-Cam (${mcWindow.cameras} unghiuri filmate simultan).`,
+                  lyrics: '',
+                });
+                startZonePlayback(start, end);
+              }}
+            >
+              🎥 Multi-Cam ({mcWindow.cameras} camere · {fmt(mcWindow.start)}–{fmt(mcWindow.end)})
+            </button>
+          )}
           {onCreateProject && (
             <button type="button" className="btn small" onClick={onCreateProject}>
               Fișiere ({clips.length})

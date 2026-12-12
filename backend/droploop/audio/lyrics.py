@@ -41,7 +41,11 @@ def transcribe(
 
     audio = librosa.resample(y.astype(np.float32), orig_sr=sr, target_sr=WHISPER_SR)
     segments, info = model.transcribe(
-        audio, language=language, word_timestamps=True, vad_filter=True
+        audio,
+        language=language,
+        word_timestamps=True,
+        vad_filter=True,
+        vad_parameters={"threshold": 0.35, "min_silence_duration_ms": 700},
     )
     words: list[LyricWord] = []
     lines: list[str] = []

@@ -127,6 +127,7 @@ export default function App() {
 
   const toastTimer = useRef(null);
   const abortRef = useRef(null);
+  const renderAbortRef = useRef(null);
   const hydratedRef = useRef(false);
   const unsavedLiveIdRef = useRef(null);
 
@@ -657,14 +658,18 @@ export default function App() {
       setCreateOpen(true);
       return;
     }
+    if (renderAbortRef.current) renderAbortRef.current.abort();
+    const ac = new AbortController();
+    renderAbortRef.current = ac;
     setBusy(true);
     try {
       let targetProject = project;
       if (!targetProject?.analysis) {
         targetProject = await runPipeline([stagedMaster, ...stagedClips], { sample: false });
-        if (!targetProject?.analysis) return;
+        if (!targetProject?.analysis || ac.signal.aborted) return;
       }
-      const vs = await api.generateVariants(targetProject, opts);
+      const vs = await api.generateVariants(targetProject, opts, ac.signal);
+      if (ac.signal.aborted) return;
       setApiMode(api.getApiMode());
       setVariants(vs);
       setProject((cur) => (cur ? { ...cur, variants: vs } : cur));
@@ -672,12 +677,44 @@ export default function App() {
       setHasUnsaved(true);
       notify(`${vs.length} ${vs.length === 1 ? 'variantă generată' : 'variante generate'} — apasă „Salvează draft” pentru a actualiza proiectul`);
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err?.name !== 'AbortError') {
         setError(err.message || 'Eroare la generarea variantelor.');
       }
     } finally {
+      if (renderAbortRef.current === ac) renderAbortRef.current = null;
       setBusy(false);
     }
+  }
+
+  async function handleCancelGenerate() {
+    if (renderAbortRef.current) {
+      renderAbortRef.current.abort();
+      renderAbortRef.current = null;
+    }
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    const projId = project?.id;
+    if (apiMode === 'live' && projId && projId !== 'demo') {
+      const updated = await api.cancelRender(projId);
+      if (updated) {
+        setProject((cur) =>
+          cur
+            ? {
+                ...cur,
+                ...updated,
+                variants: updated.variants?.length ? updated.variants : cur.variants,
+              }
+            : updated
+        );
+        if (updated.variants?.length) {
+          setVariants(updated.variants);
+        }
+      }
+    }
+    setBusy(false);
+    notify('Generarea a fost oprită');
   }
 
   function addCorrected(v) {
@@ -747,6 +784,7 @@ export default function App() {
       if (hasContent) setHasUnsaved(true);
     },
     onGenerate: generate,
+    onCancel: handleCancelGenerate,
   };
 
   const insightsProps = {

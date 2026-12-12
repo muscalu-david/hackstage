@@ -18,135 +18,135 @@ PACE_BEATS: dict[str, int] = {"fast": 1, "balanced": 2, "smooth": 4}
 
 FALLBACK_TEXTS: dict[str, list[str]] = {
     "ro": [
-        "așteaptă secunda 3 când intră refrenul ăsta",
-        "zi sincer: sună mai bine live sau studio?",
-        "POV: ai prins momentul ăsta fix din față",
-        "trimite asta persoanei care nu lipsea de aici",
+        "partea asta sună altfel live",
+        "când toată sala știe refrenul",
+        "din seara asta pe scenă",
+        "încă una de pe piesa nouă",
     ],
     "en": [
-        "wait for the chorus to hit right here",
-        "be honest: live energy or studio version?",
-        "POV: front row when this part dropped",
-        "send this to who you'd bring here",
+        "this part hits different live",
+        "hearing the room sing this back",
+        "from last night on stage",
+        "one more clip from the new track",
     ],
     "es": [
-        "espera al segundo 3 cuando entra el coro",
-        "sé honesto: ¿mejor en vivo o en estudio?",
-        "POV: primera fila justo en esta parte",
-        "envía esto a quien vendría contigo",
+        "esta parte suena distinto en vivo",
+        "cuando todo el lugar canta el coro",
+        "de anoche en el escenario",
+        "un adelanto más del tema nuevo",
     ],
     "tr": [
-        "nakaratın girdiği o ana kadar bekle",
-        "dürüst ol: canlı mı daha iyi stüdyo mu?",
-        "POV: en önde tam bu anı yakaladın",
-        "bunu buraya götüreceğin kişiye gönder",
+        "bu kısım canlıda bambaşka",
+        "tüm salon nakaratı söylerken",
+        "dün gece sahneden bir an",
+        "yeni parçadan küçük bir kesit",
     ],
 }
 
 VIBE_FALLBACK_TEXTS: dict[str, dict[str, list[str]]] = {
     "auto": FALLBACK_TEXTS,
-    "hype": {
+    "lyric": {
         "ro": [
-            "dă volumul la maxim pe refrenul ăsta",
-            "piele de găină de fiecare dată pe drop",
-            "energia asta nu poate fi explicată în cuvinte",
-            "momentul când toată sala a explodat",
+            "refrenul care a rămas cu noi",
+            "partea mea preferată din piesă",
+            "versul ăsta pe scenă",
+            "așa sună pe bune",
         ],
         "en": [
-            "turn your volume all the way up",
-            "goosebumps every single time this drops",
-            "this live energy hits completely different",
-            "the exact second the whole room went off",
+            "my favourite part of the track",
+            "the line everyone sang back",
+            "this chorus on stage",
+            "how it actually sounds live",
         ],
         "es": [
-            "sube el volumen al máximo en esta parte",
-            "piel de gallina cada vez que entra",
-            "esta energía en vivo es de otro planeta",
-            "el segundo exacto en que explotó todo",
+            "mi parte favorita de la canción",
+            "el verso que cantaron todos",
+            "este coro en directo",
+            "así suena en realidad",
         ],
         "tr": [
-            "bu kısımda sesi sonuna kadar aç",
-            "her seferinde tüyler diken diken oluyor",
-            "bu sahne enerjisi bambaşka bir seviye",
-            "tüm salonun koptuğu o saniye",
+            "şarkının en sevdiğim kısmı",
+            "herkesin eşlik ettiği o söz",
+            "bu nakarat sahnede",
+            "canlıda tam olarak böyle",
         ],
     },
-    "emotional": {
+    "story": {
         "ro": [
-            "versul ăsta lovește altfel la 2 noaptea",
-            "POV: îți aduci aminte exact de cineva pe piesa asta",
-            "nu credeam că o să simt refrenul ăsta așa",
-            "când versurile spun ce n-ai trimis niciodată",
+            "am scris piesa asta într-o singură noapte",
+            "nu mă așteptam să o cântați așa tare",
+            "momentul ăsta chiar a contat",
+            "ceva sincer din studio pe imagini live",
         ],
         "en": [
-            "this lyric hits way harder at 2am",
-            "POV: one exact person came to mind",
-            "didn't expect this chorus to hit like that",
-            "when the song says what you never sent",
+            "wrote this one in a single night",
+            "didn't expect you to sing it back like this",
+            "this moment actually meant a lot",
+            "still can't believe how this sounded",
         ],
         "es": [
-            "esta letra duele distinto a las 2am",
-            "POV: pensaste en una persona exacta",
-            "no esperaba sentir este coro así",
-            "cuando la canción dice lo que callaste",
+            "escribimos esto en una sola noche",
+            "no esperaba escucharla cantada así",
+            "este momento de verdad importó",
+            "todavía pensando en esa noche",
         ],
         "tr": [
-            "bu sözler gece 2'de bambaşka vuruyor",
-            "POV: aklına tam o kişi geldi",
-            "bu nakaratın böyle vuracağını bilmiyordum",
-            "söyleyemediklerini şarkı söylediğinde",
+            "bu parçayı tek gecede yazdık",
+            "böyle eşlik edeceğinizi beklemiyordum",
+            "bu an gerçekten çok şey ifade etti",
+            "hala o gecenin etkisindeyim",
         ],
     },
-    "debate": {
+    "live": {
         "ro": [
-            "zi sincer: live sau studio?",
-            "cui îi trimiți piesa asta fără explicații?",
-            "notă de la 1 la 10 pentru momentul ăsta?",
-            "e sau nu cel mai bun refren de anul ăsta?",
+            "seara asta, live",
+            "mulțimea pe refren",
+            "prima dată când o cântăm așa",
+            "din mijlocul concertului",
         ],
         "en": [
-            "be honest: live or studio version?",
-            "who are you sending this to right now?",
-            "rate this moment from 1 to 10",
-            "best chorus of the year or overrated?",
+            "tonight, live",
+            "the crowd on the chorus",
+            "first time playing this one out",
+            "straight from the show",
         ],
         "es": [
-            "sé honesto: ¿en vivo o estudio?",
-            "¿a quién le mandas esto sin explicar?",
-            "del 1 al 10, ¿qué nota le pones?",
-            "¿el mejor coro del año o no?",
+            "esta noche, en vivo",
+            "el público en el coro",
+            "primera vez tocándola en directo",
+            "directo desde el concierto",
         ],
         "tr": [
-            "dürüst ol: canlı mı stüdyo mu?",
-            "bunu kime hiç açıklama yapmadan atarsın?",
-            "bu ana 10 üzerinden kaç veriyorsun?",
-            "yılın en iyi nakaratı mı, ne dersin?",
+            "bu gece canlı",
+            "nakaratta tüm kalabalık",
+            "bunu sahnede ilk kez çalıyoruz",
+            "konserden direkt bir an",
         ],
     },
-    "curiosity": {
+    "question": {
         "ro": [
-            "așteaptă secunda 3 când intră refrenul",
-            "nu da swipe până nu auzi tranziția asta",
-            "fii atent la ce se întâmplă pe drop",
-            "ascultă cu căști de la secunda 2",
+            "cum vi se pare live?",
+            "o scoatem vineri?",
+            "varianta asta sau acustic?",
+            "care parte vă place mai mult?",
         ],
         "en": [
-            "wait until second 3 when it drops",
-            "don't scroll before this transition hits",
-            "watch what happens right on the beat",
-            "put headphones on for this part",
+            "how does this sound live?",
+            "should this be the next single?",
+            "this version or stripped back?",
+            "which part are you keeping on repeat?",
         ],
         "es": [
-            "espera al segundo 3 para el drop",
-            "no hagas scroll antes de esta transición",
-            "mira lo que pasa justo en el beat",
-            "ponte audífonos para escuchar esto",
+            "¿qué tal suena en vivo?",
+            "¿la sacamos este viernes?",
+            "¿esta versión o acústica?",
+            "¿qué parte les gusta más?",
         ],
         "tr": [
-            "drop'un girdiği 3. saniyeye kadar bekle",
-            "bu geçişi duymadan kaydırma",
-            "tam ritimde ne olduğuna dikkat et",
-            "bunu kesinlikle kulaklıkla dinle",
+            "canlıda nasıl olmuş?",
+            "cuma günü yayınlayalım mı?",
+            "bu versiyon mu akustik mi?",
+            "en çok hangi kısmı sevdiniz?",
         ],
     },
 }
@@ -206,6 +206,70 @@ def fit_hooks_to_footage(analysis: Analysis, clips: list[Clip]) -> list[Hook]:
     return sorted(out, key=lambda h: -round(coverage(h, clips), 1))
 
 
+def multicam_spans(clips: list[Clip], min_cams: int = 2) -> list[tuple[float, float, int]]:
+    """Contiguous (start, end, max_cam_count) master intervals covered by >= min_cams angles."""
+    events: list[tuple[float, int]] = []
+    for c in clips:
+        if c.status == "ok" and c.lip_sync and c.master_span:
+            a, b = c.master_span
+            if b > a:
+                events.append((float(a), 1))
+                events.append((float(b), -1))
+    if not events:
+        return []
+    events.sort(key=lambda e: (e[0], -e[1]))
+    raw: list[tuple[float, float, int]] = []
+    active = 0
+    for i, (t, delta) in enumerate(events):
+        active += delta
+        if i + 1 < len(events):
+            nxt = events[i + 1][0]
+            if active >= min_cams and nxt > t + 0.05:
+                if raw and abs(raw[-1][1] - t) <= 0.05:
+                    raw[-1] = (raw[-1][0], nxt, max(raw[-1][2], active))
+                else:
+                    raw.append((t, nxt, active))
+    return raw
+
+
+def multicam_coverage(hook: Hook, clips: list[Clip]) -> float:
+    """Share (0..1) of `hook` where >= 2 lip-synced camera angles overlap simultaneously."""
+    if hook.end <= hook.start:
+        return 0.0
+    covered = 0.0
+    for a, b, _ in multicam_spans(clips, min_cams=2):
+        ov = min(b, hook.end) - max(a, hook.start)
+        if ov > 0:
+            covered += ov
+    return min(1.0, covered / (hook.end - hook.start))
+
+
+def multicam_hook(
+    analysis: Analysis, clips: list[Clip], target_seconds: float = 16.0
+) -> Hook | None:
+    """Build a hook directly over the strongest simultaneous multi-cam window (>=2 angles)."""
+    spans = [s for s in multicam_spans(clips, min_cams=2) if s[1] - s[0] >= 3.0]
+    if not spans:
+        return None
+    best = max(spans, key=lambda s: (s[2], s[1] - s[0]))
+    a, b, cams = best
+    dur = min(target_seconds, b - a)
+    # Snap start to a downbeat inside [a, b - dur] when possible for clean musical entry
+    lo, hi = a, max(a, b - dur)
+    dbs = [d for d in analysis.downbeats if lo <= d <= hi]
+    start = dbs[0] if dbs else a
+    end = min(analysis.duration or b, b, start + target_seconds)
+    if end - start < 2.5:
+        return None
+    return Hook(
+        id="multicam",
+        start=round(start, 3),
+        end=round(end, 3),
+        score=0.95,
+        reason=f"Fereastră Multi-Cam sincronizată ({cams} unghiuri filmate simultan).",
+    )
+
+
 def synced_clip_hook(
     analysis: Analysis, clips: list[Clip], max_duration: float = 20.0
 ) -> Hook | None:
@@ -228,9 +292,16 @@ def synced_clip_hook(
     )
 
 
-def _audio_label(audio_mode: str, raw_audio_mix: float) -> str:
+def _audio_label(
+    audio_mode: str,
+    raw_audio_mix: float,
+    drop_at: float = 2.5,
+    crossfade: float = 0.4,
+    fade_direction: str = "raw_to_studio",
+) -> str:
     if audio_mode == "raw_drop":
-        return "Intro Raw → Drop Studio"
+        arrow = "Studio → Raw" if fade_direction == "studio_to_raw" else "Raw → Studio"
+        return f"Crossfade {arrow} @{drop_at:.1f}s ({crossfade:.1f}s)"
     if audio_mode == "blend" and raw_audio_mix > 0.01:
         return f"Mix Raw {round(raw_audio_mix * 100)}% + Studio"
     return ""
@@ -247,17 +318,27 @@ def make_variants(
     pace: str = "auto",
     audio_mode: str = "studio",
     raw_audio_mix: float = 0.0,
+    multicam: bool = False,
+    drop_at: float = 2.5,
+    crossfade: float = 0.4,
+    fade_direction: str = "raw_to_studio",
 ) -> list[Variant]:
     """`count` variants cycling through hooks, languages, first shots and rhythms.
 
     Hooks that the clips actually cover with lip-sync come first: a chorus nobody filmed
     would give a video of B-roll only. Hooks with no coverage are used only if none has any.
     `only_hook` (e.g. picked by hand on the timeline) replaces the detected hooks.
-    When `lipsync_only` is True, shots stay on aligned lip-synced footage (no random B-roll)
-    and fall back to the aligned raw clip window if no detected hook covers it well.
+    When `multicam` is True, prefers windows with >= 2 simultaneous aligned camera angles
+    and switches between them editorially on musical bar lines.
     """
     candidates = [only_hook] if only_hook else list(analysis.hooks)
-    if lipsync_only and only_hook is None:
+    if multicam and only_hook is None:
+        has_mc = any(multicam_coverage(h, clips) >= 0.45 for h in candidates)
+        if not has_mc:
+            mc_hook = multicam_hook(analysis, clips)
+            if mc_hook is not None:
+                candidates = [mc_hook]
+    if (lipsync_only or multicam) and only_hook is None:
         has_good = any(coverage(h, clips) >= 0.8 for h in candidates)
         if not has_good:
             auto_lip = synced_clip_hook(analysis, clips)
@@ -268,16 +349,19 @@ def make_variants(
     texts = texts or FALLBACK_TEXTS
     langs = langs or ["ro"]
     cov = {h.id: coverage(h, clips) for h in candidates}
-    hooks = sorted(candidates, key=lambda h: (-round(cov[h.id], 1), -h.score))
+    mc_cov = {h.id: multicam_coverage(h, clips) for h in candidates}
+    if multicam:
+        hooks = sorted(
+            candidates,
+            key=lambda h: (-round(mc_cov[h.id], 1), -round(cov[h.id], 1), -h.score),
+        )
+    else:
+        hooks = sorted(candidates, key=lambda h: (-round(cov[h.id], 1), -h.score))
     hooks = [h for h in hooks if cov[h.id] > 0] or hooks
     log.info("hook coverage: %s", {k: round(v, 2) for k, v in cov.items()})
     numbers = {h.id: f"#{i + 1}" for i, h in enumerate(analysis.hooks)}
     fixed_beats = PACE_BEATS.get(pace)
-    extra_parts = [
-        p for p in ("Lip-Sync pur" if lipsync_only else "", _audio_label(audio_mode, raw_audio_mix))
-        if p
-    ]
-    extra = " · ".join(extra_parts)
+    audio_lbl = _audio_label(audio_mode, raw_audio_mix, drop_at, crossfade, fade_direction)
     out: list[Variant] = []
     for i in range(count):
         hook = hooks[i % len(hooks)]
@@ -288,10 +372,36 @@ def make_variants(
             if fixed_beats is not None
             else RHYTHMS[(i + i // len(RHYTHMS)) % len(RHYTHMS)]
         )
-        options = texts.get(lang) or FALLBACK_TEXTS.get(lang) or FALLBACK_TEXTS["en"]
-        label = (
-            "Lip-Sync" if hook.id == "lipsync" else f"Hook {numbers.get(hook.id, 'manual')}"
+        options = (
+            texts[lang]
+            if lang in texts and texts[lang] is not None
+            else (FALLBACK_TEXTS.get(lang) or FALLBACK_TEXTS["en"])
         )
+        shots = plan_shots(
+            hook,
+            analysis.beats,
+            clips,
+            beats_per_shot,
+            first_shot,
+            i + 1,
+            lipsync_only=lipsync_only,
+            multicam=multicam,
+            downbeats=analysis.downbeats,
+        )
+        n_angles = len({s.clip_id for s in shots})
+        n_cuts = max(0, len(shots) - 1)
+        if hook.id == "multicam":
+            label = f"Multi-Cam ({n_angles} unghiuri)"
+        elif hook.id == "lipsync":
+            label = "Lip-Sync"
+        else:
+            label = f"Hook {numbers.get(hook.id, 'manual')}"
+        mode_lbl = (
+            f"Multi-Cam · {n_angles} unghiuri · {n_cuts} cut-uri"
+            if multicam and n_angles >= 2
+            else ("Multi-Cam" if multicam else ("Lip-Sync pur" if lipsync_only else ""))
+        )
+        extra = " · ".join(p for p in (mode_lbl, audio_lbl) if p)
         out.append(
             Variant(
                 id=f"v{i + 1}",
@@ -302,15 +412,7 @@ def make_variants(
                 beats_per_shot=beats_per_shot,
                 text=options[i % len(options)],
                 params=describe(first_shot, beats_per_shot, extra),
-                shots=plan_shots(
-                    hook,
-                    analysis.beats,
-                    clips,
-                    beats_per_shot,
-                    first_shot,
-                    i + 1,
-                    lipsync_only=lipsync_only,
-                ),
+                shots=shots,
             )
         )
     log.info("made %d variants", len(out))

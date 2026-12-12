@@ -5,6 +5,7 @@ Expensive results are cached in the project's cache/ folder by source-file hash.
 """
 
 import logging
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,9 +21,15 @@ from droploop.audio.beats import detect_beats, waveform_peaks
 from droploop.audio.hooks import find_hooks
 from droploop.audio.lyrics import transcribe
 from droploop.config import SAMPLE_RATE
-from droploop.edit.captions import generate_captions, select_best_hook
-from droploop.edit.variants import correct_variant, fit_hooks_to_footage, make_variants
+from droploop.edit.captions import generate_captions, refine_lyrics, select_best_hook
+from droploop.edit.variants import (
+    correct_variant,
+    fit_hooks_to_footage,
+    make_variants,
+    multicam_hook,
+)
 from droploop.ingest.classify import classify_clip
+from droploop.ingest.dedup import dedupe_angles
 from droploop.ingest.extract_audio import extract_audio, file_hash
 from droploop.ingest.obstruction import find_obstructions
 from droploop.ingest.probe import probe, scan_clips
@@ -38,11 +45,36 @@ from droploop.models import (
     ProjectStatus,
     Variant,
 )
+from droploop.render.ffmpeg import FFmpegCancelled
 from droploop.render.renderer import render_variant
 
 log = logging.getLogger(__name__)
 
 _ALIGNMENTS = TypeAdapter(list[ClipAlignment])
+_CANCEL_LOCK = threading.Lock()
+_CANCEL_EVENTS: dict[str, threading.Event] = {}
+
+
+def _cancel_event(project_id: str, reset: bool = False) -> threading.Event:
+    with _CANCEL_LOCK:
+        ev = _CANCEL_EVENTS.get(project_id)
+        if ev is None:
+            ev = threading.Event()
+            _CANCEL_EVENTS[project_id] = ev
+        elif reset:
+            ev.clear()
+        return ev
+
+
+def request_cancel(project_id: str) -> None:
+    """Signal any running render/analysis job for `project_id` to stop cleanly."""
+    _cancel_event(project_id, reset=False).set()
+    log.info("cancel requested for project %s", project_id)
+
+
+def _check_cancel(cancel: threading.Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise FFmpegCancelled("job cancelled by user")
 
 
 def _progress(p: Project, step: str, done: int = 0, total: int = 0) -> None:
@@ -52,12 +84,19 @@ def _progress(p: Project, step: str, done: int = 0, total: int = 0) -> None:
 
 @contextmanager
 def _job(project_id: str, running: ProjectStatus, finished: ProjectStatus) -> Iterator[Project]:
-    """Load the project, mark it `running`, and on exit `finished` or "error" (with message)."""
+    """Load the project, mark it `running`, and on exit `finished`, cancelled, or 'error'."""
     p = storage.load(project_id)
     p.status, p.error = running, None
     storage.save(p)
     try:
         yield p
+    except FFmpegCancelled:
+        log.info("%s cancelled for project %s", running, project_id)
+        p.status = "done" if p.variants else ("analyzed" if p.analysis else "created")
+        p.error = None
+        p.progress.step, p.progress.done, p.progress.total = "", 0, 0
+        storage.save(p)
+        return
     except Exception as e:
         log.exception("%s failed", running)
         p.status, p.error = "error", f"{type(e).__name__}: {e}"
@@ -142,12 +181,22 @@ def analyze(project_id: str, use_llm: bool = True, use_lyrics: bool = True) -> P
         if p.master is None:
             raise ValueError("project has no master track")
         analysis, features = _analyze_master(p, use_lyrics)
+        folder = storage.project_dir(p.id)
+        master_path = folder / p.master.path
+        if use_llm and use_lyrics:
+            _progress(p, "lyrics")
+            analysis = refine_lyrics(
+                analysis,
+                master_path,
+                title=p.title,
+                master_name=p.master.name,
+                use_llm=True,
+            )
         if use_llm:
             _progress(p, "hooks")
             analysis = select_best_hook(analysis, p.title)
         p.analysis = analysis
-        master_key = file_hash(storage.project_dir(p.id) / p.master.path)
-        folder = storage.project_dir(p.id)
+        master_key = file_hash(master_path)
 
         ok = [i for i, c in enumerate(p.clips) if c.status == "ok"]
         for n, i in enumerate(ok, start=1):
@@ -171,6 +220,10 @@ def _render(
     export: bool,
     audio_mode: str = "studio",
     raw_audio_mix: float = 0.0,
+    drop_at: float = 2.5,
+    crossfade: float = 0.4,
+    fade_direction: str = "raw_to_studio",
+    cancel: threading.Event | None = None,
 ) -> None:
     v = p.variants[variant_index]
     folder = storage.project_dir(p.id)
@@ -184,6 +237,10 @@ def _render(
         export=export,
         audio_mode=audio_mode,
         raw_audio_mix=raw_audio_mix,
+        drop_at=drop_at,
+        crossfade=crossfade,
+        fade_direction=fade_direction,
+        cancel=cancel,
     )
     rel = out.relative_to(folder).as_posix()
     p.variants[variant_index] = v.model_copy(update={"output_url": storage.file_url(p.id, rel)})
@@ -203,32 +260,46 @@ def render(
     raw_audio_mix: float = 0.0,
     clip_ids: list[str] | None = None,
     pace: str = "auto",
+    multicam: bool = False,
+    drop_at: float = 2.5,
+    crossfade: float = 0.4,
+    fade_direction: str = "raw_to_studio",
 ) -> Project:
     """Make `count` variants (captions in `langs`) and render each to mp4.
     `hook` (picked by hand) replaces the detected hooks."""
     langs = langs or ["ro", "en", "es"]
+    cancel = _cancel_event(project_id, reset=True)
     with _job(project_id, "rendering", "done") as p:
         if p.analysis is None:
             raise ValueError("analyze the project before rendering")
+        _check_cancel(cancel)
         active_clips = p.clips
         if clip_ids:
             wanted = set(clip_ids)
             filtered = [c for c in p.clips if c.id in wanted and c.status == "ok"]
             if filtered:
                 active_clips = filtered
+        folder = storage.project_dir(p.id)
+        active_clips = dedupe_angles(active_clips, folder)
+        _check_cancel(cancel)
         texts = None
         if use_llm:
             _progress(p, "captions")
+            master_path = folder / p.master.path if p.master else None
+            caption_hook = hook or (multicam_hook(p.analysis, active_clips) if multicam else None)
             texts = generate_captions(
                 p.analysis,
                 langs,
                 title=p.title,
                 count=max(count, 4),
                 clips=active_clips,
-                project_dir=storage.project_dir(p.id),
+                project_dir=folder,
+                master_path=master_path,
+                target_hook=caption_hook,
                 vibe=vibe,
                 context=context,
             )
+            _check_cancel(cancel)
         p.variants = make_variants(
             p.analysis,
             active_clips,
@@ -240,11 +311,27 @@ def render(
             pace=pace,
             audio_mode=audio_mode,
             raw_audio_mix=raw_audio_mix,
+            multicam=multicam,
+            drop_at=drop_at,
+            crossfade=crossfade,
+            fade_direction=fade_direction,
         )
         p.insights = []
         for i in range(len(p.variants)):
+            _check_cancel(cancel)
             _progress(p, "render", i, len(p.variants))
-            _render(p, i, export, audio_mode=audio_mode, raw_audio_mix=raw_audio_mix)
+            _render(
+                p,
+                i,
+                export,
+                audio_mode=audio_mode,
+                raw_audio_mix=raw_audio_mix,
+                drop_at=drop_at,
+                crossfade=crossfade,
+                fade_direction=fade_direction,
+                cancel=cancel,
+            )
+        _check_cancel(cancel)
         _progress(p, "render", len(p.variants), len(p.variants))
     return p
 

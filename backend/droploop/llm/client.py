@@ -83,6 +83,18 @@ def _png(path: Path) -> bytes:
         return out.read_bytes()
 
 
+def _mp3(path: Path, max_seconds: float | None = None) -> bytes:
+    """`path` as lightweight mono 24kHz MP3 bytes for multimodal LLM audio input."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "audio.mp3"
+        args = ["-i", str(path), "-vn", "-ac", "1", "-ar", "24000", "-b:a", "48k"]
+        if max_seconds is not None and max_seconds > 0:
+            args += ["-t", f"{max_seconds:.2f}"]
+        args += ["-f", "mp3", str(out)]
+        run_ffmpeg(args)
+        return out.read_bytes()
+
+
 def _cache_key(*parts: str | bytes) -> str:
     h = hashlib.sha256()
     for p in parts:
@@ -96,6 +108,7 @@ def ask[T: BaseModel](
     prompt: str,
     system: str,
     images: list[Path] | None = None,
+    audio: Path | None = None,
     effort: Effort = "low",
     use_cache: bool = True,
 ) -> T:
@@ -105,15 +118,33 @@ def ask[T: BaseModel](
     except Exception as e:  # unreadable image
         raise LLMError(f"cannot read image: {e}") from e
 
+    audio_bytes: bytes | None = None
+    if audio is not None:
+        try:
+            audio_bytes = _mp3(audio)
+        except Exception as e:
+            log.warning("cannot encode audio %s for LLM (%s); continuing without audio", audio, e)
+
     which, model = provider(), model_name()
-    key = _cache_key(which, model, effort, system, prompt, schema.__name__, *pngs)
+    key_parts: list[str | bytes] = [
+        which,
+        model,
+        effort,
+        system,
+        prompt,
+        schema.__name__,
+        *pngs,
+    ]
+    if audio_bytes is not None:
+        key_parts.append(audio_bytes)
+    key = _cache_key(*key_parts)
     cached = LLM_CACHE_DIR / f"{schema.__name__}_{key}.json"
     if use_cache and cached.exists():
         log.info("llm cache hit %s", cached.name)
         return schema.model_validate_json(cached.read_text(encoding="utf-8"))
 
     if which == "gemini":
-        result = _ask_gemini(schema, prompt, system, pngs, model)
+        result = _ask_gemini(schema, prompt, system, pngs, model, audio_bytes=audio_bytes)
     else:
         result = _ask_claude(schema, prompt, system, pngs, effort)
 
@@ -126,7 +157,12 @@ def ask[T: BaseModel](
 
 
 def _ask_gemini[T: BaseModel](
-    schema: type[T], prompt: str, system: str, pngs: list[bytes], model: str
+    schema: type[T],
+    prompt: str,
+    system: str,
+    pngs: list[bytes],
+    model: str,
+    audio_bytes: bytes | None = None,
 ) -> T:
     try:
         from google.genai import errors, types
@@ -134,6 +170,8 @@ def _ask_gemini[T: BaseModel](
         raise LLMError("the google-genai package is not installed") from e
 
     contents: list = [types.Part.from_bytes(data=b, mime_type="image/png") for b in pngs]
+    if audio_bytes is not None:
+        contents.append(types.Part.from_bytes(data=audio_bytes, mime_type="audio/mpeg"))
     contents.append(prompt)
     cfg = types.GenerateContentConfig(
         system_instruction=system,

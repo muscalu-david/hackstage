@@ -78,8 +78,17 @@ def test_render_variant_is_9x16_with_master_audio(tmp_path: Path) -> None:
     assert not list((tmp_path / "out").glob("tmp*"))  # temp caption files cleaned up
 
 
-@pytest.mark.parametrize("audio_mode", ["blend", "raw_drop"])
-def test_render_variant_raw_and_studio_audio_mix(tmp_path: Path, audio_mode: str) -> None:
+@pytest.mark.parametrize(
+    ("audio_mode", "fade_direction"),
+    [
+        ("blend", "raw_to_studio"),
+        ("raw_drop", "raw_to_studio"),
+        ("raw_drop", "studio_to_raw"),
+    ],
+)
+def test_render_variant_raw_and_studio_audio_mix(
+    tmp_path: Path, audio_mode: str, fade_direction: str
+) -> None:
     inp = tmp_path / "input"
     inp.mkdir()
     _ffmpeg(
@@ -116,9 +125,12 @@ def test_render_variant_raw_and_studio_audio_mix(tmp_path: Path, audio_mode: str
         clips,
         inp / "master.wav",
         tmp_path,
-        tmp_path / "out" / f"{audio_mode}.mp4",
+        tmp_path / "out" / f"{audio_mode}_{fade_direction}.mp4",
         audio_mode=audio_mode,
         raw_audio_mix=0.25,
+        drop_at=1.5,
+        crossfade=0.8,
+        fade_direction=fade_direction,
     )
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams",

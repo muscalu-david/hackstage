@@ -9,6 +9,7 @@ cumulatively, so video never drifts away from the audio however many shots there
 import logging
 import tempfile
 import textwrap
+import threading
 from pathlib import Path
 
 from droploop.config import AI_LABEL, EXPORT_SIZE, FPS, PREVIEW_SIZE
@@ -29,13 +30,13 @@ def _filter_path(p: Path) -> str:
     return "'" + p.resolve().as_posix().replace(":", r"\:") + "'"
 
 
-def _drawtext(textfile: Path, size: int, y: str, alpha: float = 1.0, pill: bool = False) -> str:
-    box = f":box=1:boxcolor=black@0.54:boxborderw={max(10, size // 3)}" if pill else ""
+def _drawtext(textfile: Path, size: int, y: str, alpha: float = 1.0) -> str:
     return (
         f"drawtext=fontfile={_filter_path(FONT)}:textfile={_filter_path(textfile)}"
-        f":expansion=none:fontcolor=white@{alpha}:fontsize={size}:borderw={max(2, size // 14)}"
-        f":bordercolor=black@{alpha}:line_spacing={size // 4}:text_align=center"
-        f":x=(w-text_w)/2:y={y}{box}"
+        f":expansion=none:fontcolor=white@{alpha}:fontsize={size}:borderw={max(2, size // 12)}"
+        f":bordercolor=black@{alpha}:shadowx=0:shadowy=2:shadowcolor=black@{alpha * 0.65:.2f}"
+        f":line_spacing={size // 4}:text_align=center"
+        f":x=(w-text_w)/2:y={y}"
     )
 
 
@@ -59,8 +60,11 @@ def _audio_chains(
     total: float,
     audio_mode: str,
     raw_audio_mix: float,
+    drop_at: float = 2.5,
+    crossfade: float = 0.4,
+    fade_direction: str = "raw_to_studio",
 ) -> list[str]:
-    """Build ffmpeg audio filter chains for pure studio, studio+raw blend, or raw->studio drop."""
+    """Build ffmpeg audio filter chains for studio, studio+raw blend, or automated crossfade."""
     fade_st = max(0.0, total - FADE_OUT)
     mix = max(0.0, min(0.60, float(raw_audio_mix)))
     has_synced_raw = any(
@@ -78,9 +82,12 @@ def _audio_chains(
         zip(variant.shots, shot_lengths, shot_has_audio, strict=True)
     ):
         if shot.lip_sync and ok:
+            fade = min(0.025, length * 0.25)
+            fade_out_st = max(0.0, length - fade)
             chains.append(
                 f"[{k}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
-                f"apad,atrim=0:{length:.6f},asetpts=PTS-STARTPTS[raw{k}]"
+                f"apad,atrim=0:{length:.6f},asetpts=PTS-STARTPTS,"
+                f"afade=t=in:st=0:d={fade:.4f},afade=t=out:st={fade_out_st:.6f}:d={fade:.4f}[raw{k}]"
             )
         else:
             chains.append(
@@ -92,17 +99,26 @@ def _audio_chains(
     )
 
     if audio_mode == "raw_drop":
-        post_mix = max(0.0, min(0.45, mix if mix > 0 else 0.18))
-        drop_t = round(min(2.5, max(1.2, total * 0.30)), 3)
-        xf = 0.35
+        post_mix = max(0.0, min(0.45, mix))
+        max_start = max(0.3, total - 0.4)
+        drop_t = round(max(0.2, min(max_start, float(drop_at))), 3)
+        xf = round(max(0.05, min(6.0, float(crossfade), max(0.1, total - drop_t))), 3)
         drop_end = round(drop_t + xf, 3)
+        if fade_direction == "studio_to_raw":
+            m_start, m_end = 0.96, 0.22
+            r_start, r_end = post_mix, 1.0
+        else:
+            m_start, m_end = 0.18, 0.96
+            r_start, r_end = 1.0, post_mix
+        m_delta = m_end - m_start
+        r_delta = r_end - r_start
         m_expr = (
-            f"if(lt(t,{drop_t}),0.18,"
-            f"if(lt(t,{drop_end}),0.18+(0.96-0.18)*(t-{drop_t})/{xf},0.96))"
+            f"if(lt(t,{drop_t}),{m_start:.3f},"
+            f"if(lt(t,{drop_end}),{m_start:.3f}+({m_delta:.3f})*(t-{drop_t})/{xf},{m_end:.3f}))"
         )
         r_expr = (
-            f"if(lt(t,{drop_t}),1.0,"
-            f"if(lt(t,{drop_end}),1.0-(1.0-{post_mix:.3f})*(t-{drop_t})/{xf},{post_mix:.3f}))"
+            f"if(lt(t,{drop_t}),{r_start:.3f},"
+            f"if(lt(t,{drop_end}),{r_start:.3f}+({r_delta:.3f})*(t-{drop_t})/{xf},{r_end:.3f}))"
         )
         chains.append(f"[mast0]volume='{m_expr}':eval=frame[mlvl]")
         chains.append(f"[rawcat]highpass=f=120,volume='{r_expr}':eval=frame[rlvl]")
@@ -127,6 +143,10 @@ def render_variant(
     export: bool = False,
     audio_mode: str = "studio",
     raw_audio_mix: float = 0.0,
+    drop_at: float = 2.5,
+    crossfade: float = 0.4,
+    fade_direction: str = "raw_to_studio",
+    cancel: threading.Event | None = None,
 ) -> Path:
     """Render `variant` to `out`. Preview: 720x1280 fast; export: 1080x1920."""
     if not variant.shots:
@@ -175,10 +195,18 @@ def render_variant(
 
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
-        caption = Path(tmp) / "caption.txt"
-        caption.write_text("\n".join(textwrap.wrap(variant.text, TEXT_WIDTH)), encoding="utf-8")
         label = Path(tmp) / "label.txt"
         label.write_text(AI_LABEL, encoding="utf-8")
+        has_caption = bool(variant.text and variant.text.strip())
+        if has_caption:
+            caption = Path(tmp) / "caption.txt"
+            caption.write_text("\n".join(textwrap.wrap(variant.text, TEXT_WIDTH)), encoding="utf-8")
+            text_filters = (
+                f"{_drawtext(caption, w // 16, 'h*0.20')},"
+                f"{_drawtext(label, w // 40, 'h-text_h-h*0.03', 0.7)}"
+            )
+        else:
+            text_filters = _drawtext(label, w // 40, "h-text_h-h*0.03", 0.7)
 
         audio_chains = _audio_chains(
             variant,
@@ -188,13 +216,15 @@ def render_variant(
             total,
             audio_mode,
             raw_audio_mix,
+            drop_at=drop_at,
+            crossfade=crossfade,
+            fade_direction=fade_direction,
         )
         graph = ";".join(
             [
                 *chains,
                 "".join(f"[v{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=0[cat]",
-                f"[cat]{_drawtext(caption, w // 16, 'h*0.20', pill=True)},"
-                f"{_drawtext(label, w // 40, 'h-text_h-h*0.03', 0.7)}[v]",
+                f"[cat]{text_filters}[v]",
                 *audio_chains,
             ]
         )
@@ -209,7 +239,8 @@ def render_variant(
                 "-movflags", "+faststart",
                 "-metadata", f"comment={AI_LABEL}",
                 str(out),
-            ]
+            ],
+            cancel=cancel,
         )  # fmt: skip
     log.info("rendered %s (%d shots, %.1fs, audio=%s) -> %s", variant.id, n, total, audio_mode, out)
     return out

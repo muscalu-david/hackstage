@@ -480,7 +480,7 @@ export default function InsightsPanel({
               )}
               {!resolvedCorrected.video_url && <div className="cap">{resolvedCorrected.text}</div>}
               <span className="chip lang-tag">{resolvedCorrected.lang}</span>
-              <div className="ai-tag">AI-assisted edit</div>
+              {!resolvedCorrected.video_url && <div className="ai-tag">AI-assisted edit</div>}
             </div>
           </div>
 

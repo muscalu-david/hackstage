@@ -291,7 +291,7 @@ export default function VideoCompare({ project, source, jumpToShot, onActiveShot
               {audioSide === 'out' ? '🔊 Studio master' : '🔇 Mut'}
             </span>
             <span className="chip lang-tag">{source.lang}</span>
-            <div className="ai-tag">AI-assisted edit</div>
+            {!hasRenderedVideo && <div className="ai-tag">AI-assisted edit</div>}
             <div className="playbar">
               <div style={{ width: `${progressPct}%` }} />
             </div>
