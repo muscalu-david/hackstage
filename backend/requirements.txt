@@ -1,0 +1,27 @@
+# Instalare (din folderul hackstage):
+#   py -3.13 -m pip install -r backend/requirements.txt
+# ffmpeg + ffprobe se instalează separat: winget install Gyan.FFmpeg
+# Ține lista la zi cu pyproject.toml.
+
+# server
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+typer>=0.12.0
+
+# audio
+numpy>=1.26.0
+scipy>=1.13.0
+librosa>=0.10.2
+soundfile>=0.12.1
+faster-whisper>=1.0.3   # versuri; la prima rulare descarcă un model (~450 MB)
+
+# LLM
+google-genai>=1.0.0
+anthropic>=0.70.0       # folosit doar dacă nu există GEMINI_API_KEY
+
+# teste și stil
+pytest>=8.3.0
+ruff>=0.7.0
+httpx>=0.27.0

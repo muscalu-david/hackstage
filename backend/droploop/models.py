@@ -1,198 +1,197 @@
+"""Shared data contracts. Source of truth; frontend/src/types.js mirrors this file.
+
+Conventions:
+- Every time is a float in seconds on the MASTER timeline, unless the field name says `clip_`.
+- Python uses snake_case; JSON (API, project.json) uses camelCase via the alias generator.
+  Serialize with `model.model_dump(by_alias=True)` / `model_dump_json(by_alias=True)`.
+"""
+
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+# Applied to every model: camelCase in JSON, snake_case in Python, both accepted on input.
+CAMEL = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 ClipKind = Literal["live_stage", "crowd", "backstage", "other"]
 ShotScale = Literal["close_up", "medium", "wide"]
-ClipStatus = Literal["pending", "processing", "ok", "failed"]
-JobState = Literal["idle", "running", "done", "failed"]
+ClipStatus = Literal["pending", "ok", "error"]
+ProjectStatus = Literal["created", "analyzing", "analyzed", "rendering", "done", "error"]
 
 
-class JobStatus(BaseModel):
-    state: JobState = "idle"
-    stage: str = ""
-    done: int = 0
-    total: int = 0
-    error: str | None = None
+# --- inputs ---------------------------------------------------------------------------
 
 
-class Alignment(BaseModel):
-    clip_id: str
-    clip_start: float
-    master_start: float
-    duration: float
-    confidence: float = Field(ge=0.0, le=1.0)
+class MediaFile(BaseModel):
+    """A file in data/projects/<id>/input/. `url` is what the browser loads (/files/...)."""
 
-    @property
-    def start(self) -> float:
-        return self.master_start
-
-    @property
-    def end(self) -> float:
-        return self.master_start + self.duration
-
-
-class Clip(BaseModel):
-    id: str
+    model_config = CAMEL
     name: str
+    path: str  # relative to the project folder, e.g. "input/master.wav"
     url: str | None = None
-    thumbnail_url: str | None = None
-    status: ClipStatus = "pending"
     duration: float | None = None
     width: int | None = None
     height: int | None = None
-    has_audio: bool = True
-    av_offset: float = 0.0
-    kind: ClipKind = "other"
-    shot_scale: ShotScale = "medium"
-    performer_visible: bool = False
-    quality: int = Field(default=3, ge=1, le=5)
-    issues: list[str] = Field(default_factory=list)
-    description: str = ""
-    conf: float | None = None
-    lip: bool = False
-    align: Alignment | None = None
-    error: str | None = None
+    fps: float | None = None
 
 
-class Master(BaseModel):
-    name: str
-    url: str | None = None
-    duration: float | None = None
-    bpm: float | None = None
-    peaks: list[float] = Field(default_factory=list)
-
-
-class BeatGrid(BaseModel):
-    bpm: float
-    beats: list[float] = Field(default_factory=list)
-    downbeats: list[float] = Field(default_factory=list)
+# --- audio analysis (audio/) ----------------------------------------------------------
 
 
 class Hook(BaseModel):
-    id: str
+    """A ~15s segment of the master worth turning into a TikTok."""
+
+    model_config = CAMEL
+    id: str  # "h1", "h2", ...
     start: float
     end: float
-    score: float | None = None
-    reason: str = ""
-    lyrics: str = ""
+    score: float = Field(ge=0, le=1)
+    reason: str  # one human-readable sentence, shown in the UI
 
 
-class Shot(BaseModel):
-    i: int
-    clip_start: float
-    master_start: float
-    duration: float
-    clip_id: str
-    clip_name: str
-    url: str | None = None
-    lip: bool = False
-
-    @property
-    def start(self) -> float:
-        return self.master_start
-
-    @property
-    def end(self) -> float:
-        return self.master_start + self.duration
-
-
-class EditPlan(BaseModel):
-    hook_id: str
-    beats_per_shot: int = 2
-    first_shot: ShotScale = "close_up"
-    shots: list[Shot] = Field(default_factory=list)
-
-
-class Variant(BaseModel):
-    id: str
-    name: str
-    hook: Hook
-    lang: str = "RO"
-    first_shot: ShotScale = "close_up"
-    beats_per_shot: int = 2
-    text: str = ""
-    caption: str = ""
-    hashtags: list[str] = Field(default_factory=list)
-    params: str = ""
-    shots: list[Shot] = Field(default_factory=list)
-    video_url: str | None = None
-    thumbnail_url: str | None = None
-    status: Literal["rendering", "ready", "failed"] = "ready"
-    corrected: bool = False
-
-
-class TrafficSource(BaseModel):
-    source: str
-    pct: float = Field(ge=0.0, le=100.0)
-
-
-class VideoMetrics(BaseModel):
-    file: str = "screenshot.png"
-    views: int = Field(default=0, ge=0)
-    avg_watch: float = Field(default=0.0, ge=0.0)
-    completion: float = Field(default=0.0, ge=0.0, le=100.0)
-    drop_at_2s: float = Field(default=0.0, ge=0.0, le=100.0)
-    retention: list[list[float]] = Field(default_factory=list)
-    traffic_sources: list[TrafficSource] = Field(default_factory=list)
-
-
-class NextVariantParams(BaseModel):
-    first_shot: ShotScale = "close_up"
-    max_words: int = Field(default=5, ge=2, le=14)
-    beats_per_shot: int = Field(default=2, ge=1, le=4)
-    hook_id: str | None = None
-    text_style: str | None = None
-
-
-class Diagnosis(BaseModel):
-    problems: list[str] = Field(default_factory=list)
-    next: NextVariantParams
+class LyricWord(BaseModel):
+    model_config = CAMEL
+    text: str
+    start: float
+    end: float
 
 
 class Analysis(BaseModel):
+    """Everything computed from the master alone."""
+
+    model_config = CAMEL
     duration: float
     bpm: float
-    beats: list[float] = Field(default_factory=list)
-    downbeats: list[float] = Field(default_factory=list)
-    peaks: list[float] = Field(default_factory=list)
-    hooks: list[Hook] = Field(default_factory=list)
+    beats: list[float]  # beat times
+    downbeats: list[float]  # first beat of each bar; cuts prefer these
+    peaks: list[float]  # ~160 values in 0..1, waveform drawn in the UI
+    hooks: list[Hook]  # best first
     lyrics: str = ""
+    words: list[LyricWord] = []
+
+
+class ClipAlignment(BaseModel):
+    """`clip_start` in the clip plays at `master_start` in the master, for `duration` seconds.
+
+    Alignment is local (one shot, 1-2 beats). A clip has many of these.
+    """
+
+    model_config = CAMEL
+    clip_start: float
+    master_start: float
+    duration: float
+    confidence: float = Field(ge=0, le=1)
+
+
+class Clip(BaseModel):
+    """One raw video. Filled in step by step by ingest/ and audio/align.py."""
+
+    model_config = CAMEL
+    id: str  # "c1", "c2", ...
+    name: str
+    url: str | None = None
+    status: ClipStatus = "pending"
+    file: MediaFile | None = None
+    kind: ClipKind | None = None
+    shot_scale: ShotScale | None = None
+    alignments: list[ClipAlignment] = []
+    confidence: float | None = None  # best alignment score; None = no audio match tried
+    lip_sync: bool = False  # confidence >= ALIGN_MIN_CONFIDENCE; otherwise B-roll
+    master_span: tuple[float, float] | None = None  # (start, end) covered on the master
+
+
+# --- editing (edit/) and rendering (render/) ------------------------------------------
+
+
+class Shot(BaseModel):
+    """One cut in the final video: master [start, end) shows clip `clip_id` from `clip_start`."""
+
+    model_config = CAMEL
+    index: int
+    start: float
+    end: float
+    clip_id: str
+    clip_start: float
+    lip_sync: bool
+
+
+class Variant(BaseModel):
+    """One finished TikTok. This is the EditPlan: the renderer takes it as-is."""
+
+    model_config = CAMEL
+    id: str  # "v1", "v2", ...
+    name: str
+    hook: Hook
+    lang: str  # "ro", "en", "es"
+    first_shot: ShotScale
+    beats_per_shot: int  # 1, 2 or 4
+    text: str  # on-screen caption, in `lang`
+    params: str = ""  # human-readable summary of the creative choices
+    shots: list[Shot]
+    corrected_from: str | None = None  # variant id this one fixes, after insights
+    output_url: str | None = None  # set once rendered
+
+
+# --- insights (insights/) -------------------------------------------------------------
+
+
+class VideoMetrics(BaseModel):
+    """Read from a TikTok Studio screenshot."""
+
+    model_config = CAMEL
+    file: str
+    avg_watch: float  # seconds
+    completion: float  # percent of viewers who watched to the end
+    drop_at_2s: float  # percent lost in the first 2 seconds
+    retention: list[tuple[float, float]]  # (second, percent still watching)
+    views: int | None = None
+
+
+class VariantChanges(BaseModel):
+    """What the next variant should do differently."""
+
+    model_config = CAMEL
+    first_shot: ShotScale
+    max_words: int
+    beats_per_shot: int
+
+
+class Diagnosis(BaseModel):
+    model_config = CAMEL
+    problems: list[str]  # short sentences, shown as a list in the UI
+    next: VariantChanges
+
+
+class Insight(BaseModel):
+    """One turn of the feedback loop: screenshot of `variant_id` -> diagnosis -> new variant."""
+
+    model_config = CAMEL
+    variant_id: str
+    metrics: VideoMetrics
+    diagnosis: Diagnosis
+    corrected_id: str  # the variant made from this diagnosis
+
+
+# --- the project (storage.py writes this as project.json) -----------------------------
+
+
+class Progress(BaseModel):
+    model_config = CAMEL
+    step: str = ""  # e.g. "align"
+    done: int = 0
+    total: int = 0
 
 
 class Project(BaseModel):
+    model_config = CAMEL
     id: str
-    title: str
-    master: Master
-    clips: list[Clip] = Field(default_factory=list)
+    title: str = ""
+    status: ProjectStatus = "created"
+    error: str | None = None
+    progress: Progress = Progress()
+    master: MediaFile | None = None
+    clips: list[Clip] = []
     analysis: Analysis | None = None
-    variants: list[Variant] = Field(default_factory=list)
-    job: JobStatus = Field(default_factory=JobStatus)
-
-
-# --- Structured output schemas for Gemini calls ---
-
-
-class ClipClassification(BaseModel):
-    kind: ClipKind
-    shot_scale: ShotScale
-    performer_visible: bool
-    quality: int = Field(ge=1, le=5)
-    issues: list[str] = Field(default_factory=list)
-    description: str = Field(max_length=160)
-
-
-class HookSelection(BaseModel):
-    hook_id: str
-    reason: str
-
-
-class LocalizedCaption(BaseModel):
-    lang: str
-    overlay_text: str
-    caption: str
-    hashtags: list[str] = Field(default_factory=list)
-
-
-class CaptionBatch(BaseModel):
-    items: list[LocalizedCaption] = Field(default_factory=list)
+    variants: list[Variant] = []
+    insights: list[Insight] = []

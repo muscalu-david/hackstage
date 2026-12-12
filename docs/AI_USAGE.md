@@ -1,26 +1,29 @@
-# AI Usage & Libraries — DropLoop (HACKSTAGE 2026)
+# AI și biblioteci folosite
 
-Compliance log per Art. 5.2 (models, AI tools, and libraries added during the hackathon).
+Toate video-urile sunt făcute doar din footage real al artistului. Nu generăm și nu clonăm voci, fețe sau imagini ale unor persoane reale. Fiecare video exportat poartă eticheta „AI-assisted edit”, atât în metadate, cât și pe imagine.
 
-## AI Models & Services
+## Modele AI
 
-| Tool / Model | Provider | Used For |
+| Ce | Unde în cod | Pentru ce |
 |---|---|---|
-| `gemini-2.5-flash` (Google AI Studio API) | Google | Raw clip classification from keyframes (`live_stage` / `crowd` / `backstage`), hook candidate selection, localized UGC text overlays (RO/EN/ES/TR — text only, no voice/face cloning), TikTok Studio screenshot metric extraction, and retention diagnosis. |
-| Antigravity (AI coding assistant) | Google DeepMind | Assisted with frontend UI implementation, backend scaffolding, and Gemini client integration. |
+| Google Gemini (implicit `gemini-2.5-flash`, se schimbă cu `GEMINI_MODEL`), prin `google-genai` | `backend/droploop/llm/client.py` | Modelul folosit când există `GEMINI_API_KEY`, pentru aceleași sarcini ca în rândul de mai jos. |
+| Claude Opus 5.5 (`claude-opus-5-5`), Anthropic API | `backend/droploop/llm/client.py` | Alternativa când nu există cheie Gemini. Texte pe ecran în RO/EN/ES (`edit/captions.py`); citirea cifrelor din screenshot-uri TikTok Studio (`insights/screenshot.py`); diagnosticul retenției și schimbările pentru varianta următoare (`insights/diagnose.py`); etichetarea clipurilor după un cadru: scenă, mulțime sau backstage, și încadrarea (`ingest/classify.py`). |
+| Whisper prin faster-whisper (model `small`, local, pe CPU) | `backend/droploop/audio/lyrics.py` | Versurile piesei, cu timpi pe cuvânt, extrase din masterul de studio. |
+| Claude Code | tot repo-ul | Asistent de programare în timpul hackathonului. |
 
-## Libraries & Frameworks
+Fiecare parte care folosește un LLM are o variantă de rezervă fără AI: texte predefinite, diagnostic pe reguli, clipuri neetichetate. Așa, nucleul produsului merge și fără rețea.
 
-| Library | Scope | Used For |
-|---|---|---|
-| `google-genai` | Backend (`backend/droploop/llm/client.py`) | Official Python SDK for Google AI Studio / Gemini structured JSON & multimodal vision calls. |
-| `fastapi`, `uvicorn`, `python-multipart` | Backend (`backend/droploop/api/`) | Local REST API, multipart upload handling, background tasks, and static file serving. |
-| `pydantic`, `pydantic-settings` | Backend (`models.py`, `config.py`) | Shared data contracts, structured LLM output validation, and `.env` configuration. |
-| `pillow` | Backend (`llm/client.py`, `edit/captions.py`) | Downscaling keyframes/screenshots to ≤1568px and rendering PNG text overlays. |
-| `numpy`, `scipy`, `typer` | Backend | Audio signal processing helpers and CLI (`droploop`). |
-| `react`, `react-dom`, `vite` | Frontend (`frontend/`) | Dark-mode single-page web studio UI with 9:16 video comparison and timeline preview. |
+## Biblioteci
 
-## Safety & Competition Rules Compliance
-- No synthetic voice, face, or likeness generation (real footage + studio master audio + text overlays only).
-- All exported and previewed edits include the `AI-assisted edit` disclosure label.
-- No personal data or API keys are committed to the repository (`backend/.env` is gitignored).
+| Bibliotecă | Pentru ce |
+|---|---|
+| librosa, numpy, scipy, soundfile | Beat-uri, refrene, alinierea clipurilor pe master (chroma CENS + DTW) |
+| ffmpeg / ffprobe | Citirea fișierelor, extragerea audio, randarea video 9:16 |
+| pydantic | Contractele de date dintre module și API |
+| google-genai | SDK-ul oficial pentru Gemini |
+| anthropic | SDK-ul oficial pentru Claude |
+| faster-whisper | Transcrierea versurilor |
+| fastapi, uvicorn, python-multipart | Serverul HTTP pentru interfață |
+| typer | Comenzile din terminal |
+| pytest, ruff | Teste și verificarea codului |
+| React, Vite | Interfața |

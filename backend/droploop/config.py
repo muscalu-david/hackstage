@@ -1,44 +1,60 @@
-from functools import lru_cache
+"""Constants shared by several modules. Plain values for now, no settings library."""
+
+import os
 from pathlib import Path
 
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = BACKEND_DIR.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=BACKEND_DIR / ".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
-
-    # Google AI Studio / Gemini API (loaded from backend/.env; never log or commit)
-    gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = "gemini-2.5-flash"
-
-    # Paths
-    data_dir: Path = REPO_ROOT / "data"
-    projects_dir: Path = REPO_ROOT / "data" / "projects"
-    samples_dir: Path = REPO_ROOT / "data" / "samples"
-
-    # Domain constants
-    align_min_confidence: float = 0.6
-    analysis_sample_rate: int = 22050
-    max_image_side: int = 1568
-    ai_disclosure_label: str = "AI-assisted edit"
-
-    def require_gemini_key(self) -> str:
-        key = self.gemini_api_key.get_secret_value().strip()
-        if not key:
-            raise RuntimeError(
-                "GEMINI_API_KEY is not configured. Add it to backend/.env before calling Gemini."
-            )
-        return key
+def _load_env(path: Path) -> None:
+    """KEY=VALUE lines from backend/.env into the environment (real env vars win)."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            if value.strip():
+                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
-@lru_cache(maxsize=1)
-def get_settings() -> Settings:
-    return Settings()
+_load_env(REPO_ROOT / "backend" / ".env")
+
+
+def gemini_api_key() -> SecretStr:
+    """GEMINI_API_KEY (or GOOGLE_API_KEY) from the environment / backend/.env.
+    SecretStr keeps it out of logs and reprs; call get_secret_value() only to use it."""
+    return SecretStr(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "")
+
+
+GEMINI_DEFAULT_MODEL = "gemini-2.5-flash"
+
+
+def gemini_model() -> str:
+    return os.environ.get("GEMINI_MODEL", "").strip() or GEMINI_DEFAULT_MODEL
+
+
+PROJECTS_DIR = REPO_ROOT / "data" / "projects"
+LLM_CACHE_DIR = REPO_ROOT / "data" / "llm_cache"  # LLM answers, so the demo works offline
+SAMPLES_DIR = REPO_ROOT / "data" / "samples"  # organizer media: master.*, clips/, studio.png
+
+# audio analysis
+SAMPLE_RATE = 22050  # every analysed signal is mono at this rate
+HOP_LENGTH = 512  # ~23 ms per feature frame at 22050 Hz
+
+# alignment
+ALIGN_MIN_CONFIDENCE = 0.6  # below this a clip is B-roll (no lip-sync)
+ALIGN_BEATS_PER_SEGMENT = 2  # clips are aligned in pieces of this many beats
+ALIGN_SEARCH_WINDOW = 3.0  # seconds around the expected master position
+
+# hooks
+HOOK_TARGET_SECONDS = 15.0
+HOOK_COUNT = 3
+
+# render
+FPS = 30
+PREVIEW_SIZE = (720, 1280)
+EXPORT_SIZE = (1080, 1920)
+AI_LABEL = "AI-assisted edit"
