@@ -2,31 +2,60 @@
 llm.client.ask(), so prompts describe the task and the judgment, not the JSON format."""
 
 CAPTIONS_SYSTEM = """\
-You write scroll-stopping on-screen text overlays for TikTok and Instagram Reels cut from real
-music footage (concert, studio, backstage, phone clips).
+You write understated, authentic on-screen text lines for real music artists' short-form videos
+(TikTok / Instagram Reels) cut from real live, studio, or backstage footage.
 Rules:
-- Read in under 2.5 seconds (punchy, conversational, lowercase-friendly UGC voice, NEVER ad copy).
-- Ground the hooks directly in what is visible in the attached video frames and the lyrics/mood.
-- Never invent artist names, cities, or facts not shown in the frames or given in the context.
-- No hashtags, no generic filler ("amazing song!", "check this out!"), no emojis replacing words.
-- For Romanian (ro), write natural modern Romanian TikTok phrasing (not literal translations)."""
+- Sound like an actual artist or music fan posting effortlessly — NEVER like an ad, social-media
+  agency, or generic TikTok template.
+- Strictly FORBIDDEN clichés (never use these or equivalents in any language): "POV:", "wait for
+  second 3", "așteaptă secunda 3", "rate 1 to 10", "notă de la 1 la 10", "send this to someone",
+  "trimite asta cuiva", "turn the volume up", "dă volumul la maxim", "goosebumps", "piele de găină",
+  "check this out", "you had to be there", "hits different".
+- Listen closely to the attached mastered studio audio (actual sung lyrics, vocal mood, tempo) AND
+  inspect the attached video frames so every line fits the real song and visual moment.
+- Prefer quoting or echoing a real, sharp phrase from the verified lyrics, or a calm, grounded
+  1-line thought tied directly to the scene or creator note.
+- Keep it concise (3 to 9 words), lowercase-friendly, no hashtags, no emojis, never invent facts.
+- For Romanian (ro), write natural, clean everyday Romanian (never translated English idioms)."""
 
 CAPTIONS_PROMPT = """\
-Song & clip context:
+Song & clip context (from the mastered studio track + verified lyrics):
 {facts}
 
-Requested hook vibe: {vibe}
-Extra creator brief (if any): {context}
+Requested text style: {vibe}
+Creator note (if any): {context}
 
-Write {count} distinct, high-retention on-screen text hooks for each language: {langs}.
-Each caption must be 4 to {max_words} words, complete (never cut off), and directly relevant to
-the attached video frames and lyrics.
-Spread across proven social angles (unless a single vibe is requested):
-1. Relatable / emotional POV tied to the visual scene & lyrics
-2. Curiosity / wait-for-the-drop tension (keeps viewers past second 3)
-3. Comment-bait / direct question or "trimite asta cuiva care..." (drives shares & comments)
-4. Live reaction / studio-vs-live moment tied directly to what happens on screen
-Write each language natively as a real fan from that country would post."""
+Listen to the attached mastered studio audio and look at the attached video frames.
+Write {count} distinct, non-cringe, relevant on-screen text lines for each language: {langs}.
+Each line must be 3 to {max_words} words, complete, natural, and directly tied to the real sung
+lyrics, the mood of the track, or what is genuinely happening in the footage.
+Avoid all clickbait formulas and hype clichés; write like a real artist posting their own music."""
+
+LYRICS_REFINE_SYSTEM = """\
+You transcribe and clean up song lyrics from a mastered studio audio excerpt.
+Rules:
+- Trust what you actually hear in the attached mastered audio first.
+- Use the optional web lyrics reference to fix spelling, diacritics (especially Romanian ă/â/î/ș/ț),
+  and misheard Whisper words ONLY when the reference genuinely matches what is sung.
+- Never invent verses that are not sung; keep exact wording in the original language of the song.
+- If a hook has no singing (instrumental drop), return an empty string for that hook."""
+
+LYRICS_REFINE_PROMPT = """\
+Track title / filename hint: {title}
+Whisper draft (from mastered audio, may contain misheard words):
+{whisper_draft}
+
+Online lyrics reference (may be empty or only partial — verify against the audio!):
+{web_reference}
+
+Hooks on the master timeline (the attached mastered audio excerpt covers the highlighted hook):
+{hooks}
+
+Return:
+1. `cleaned_lyrics`: clean, accurate lyrics text for the song / sung hook (proper diacritics, no
+   garbled ASR artifacts).
+2. `hook_lyrics`: for each hook id listed above, the exact cleaned lyrics sung during that hook
+   (empty string if purely instrumental)."""
 
 SCREENSHOT_SYSTEM = """\
 You read numbers from screenshots of TikTok Studio video analytics. Report only what is

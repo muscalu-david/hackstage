@@ -101,6 +101,103 @@ def _broll_start(
     return round(best, 3)
 
 
+def _multicam_slots(
+    hook: Hook,
+    beats: list[float],
+    downbeats: list[float] | None,
+    beats_per_shot: int,
+) -> list[tuple[float, float]]:
+    """Musical cut slots anchored to downbeats (bar lines) when available for clean angle cuts."""
+    db = [d for d in (downbeats or []) if hook.start + EDGE < d < hook.end - EDGE]
+    if len(db) < 2:
+        return _slots(hook, beats, beats_per_shot)
+
+    min_len = 1.2 if beats_per_shot == 1 else (1.5 if beats_per_shot == 2 else 2.4)
+    if beats_per_shot == 1:
+        # Half-bar cuts: include downbeats and their midpoints (beat 3) for energetic switching
+        candidates: list[float] = []
+        for a, b in zip(db, db[1:], strict=False):
+            candidates.append(a)
+            mid = (a + b) / 2.0
+            if mid - a >= min_len:
+                candidates.append(mid)
+        candidates.append(db[-1])
+    elif beats_per_shot == 4:
+        # Phrase cuts: every 2nd bar
+        candidates = db[::2]
+    else:
+        # Bar-line cuts: every downbeat
+        candidates = db
+
+    marks = [hook.start]
+    for m in candidates:
+        if m - marks[-1] >= min_len and hook.end - m >= min_len * 0.75:
+            marks.append(m)
+    marks.append(hook.end)
+    return [(a, b) for a, b in zip(marks, marks[1:], strict=False) if b - a > EDGE]
+
+
+def _local_confidence(clip: Clip, t0: float) -> float:
+    """Alignment confidence of `clip` specifically around master time `t0`."""
+    good = [a for a in clip.alignments if a.confidence >= ALIGN_MIN_CONFIDENCE]
+    if not good:
+        return clip.confidence or 0.0
+    nearest = min(good, key=lambda a: abs(a.master_start - t0))
+    return nearest.confidence
+
+
+_SCALE_ORDER = {"close_up": 0, "medium": 1, "wide": 2}
+
+
+def _score_multicam_angle(
+    clip: Clip,
+    start: float,
+    t0: float,
+    length: float,
+    prev_clip: Clip | None,
+    prev_prev_id: str | None,
+    screen_time: dict[str, float],
+    first_shot: ShotScale,
+    slot_idx: int,
+    n_angles: int,
+    rnd: random.Random,
+) -> float:
+    """Editorial relevance score for switching to `clip` at [t0, t0+length)."""
+    score = _local_confidence(clip, t0) * 1.2
+    blocked = _blocked(clip, start, length)
+    score += 2.5 if blocked == 0 else -4.0 * (blocked / max(length, 0.1))
+
+    if slot_idx == 0:
+        if clip.shot_scale == first_shot:
+            score += 3.0
+    elif prev_clip is not None:
+        if clip.id == prev_clip.id:
+            score -= 4.5 if n_angles >= 2 else 0.0
+        else:
+            score += 2.0
+            if prev_clip.shot_scale and clip.shot_scale:
+                dist = abs(
+                    _SCALE_ORDER.get(clip.shot_scale, 1) - _SCALE_ORDER.get(prev_clip.shot_scale, 1)
+                )
+                score += 3.0 if dist == 2 else (2.0 if dist == 1 else 0.0)
+            if prev_clip.kind and clip.kind and prev_clip.kind != clip.kind:
+                score += 1.2
+        if n_angles >= 3 and clip.id == prev_prev_id:
+            score -= 0.9  # avoid A->B->A ping-pong when a 3rd angle exists
+
+    # Balance screen time so every synced camera angle gets featured fairly
+    max_used = max(screen_time.values(), default=0.0)
+    used = screen_time.get(clip.id, 0.0)
+    if max_used > 0:
+        score += 1.5 * (1.0 - used / max_used)
+    elif used == 0:
+        score += 0.5
+
+    # Small deterministic jitter so different variant seeds explore distinct cut rhythms
+    score += rnd.uniform(0.0, 0.35)
+    return score
+
+
 def plan_shots(
     hook: Hook,
     beats: list[float],
@@ -109,8 +206,15 @@ def plan_shots(
     first_shot: ShotScale = "close_up",
     seed: int = 1,
     lipsync_only: bool = False,
+    multicam: bool = False,
+    downbeats: list[float] | None = None,
 ) -> list[Shot]:
-    """The cut list for one variant. Never the same clip twice in a row (if avoidable)."""
+    """The cut list for one variant. Never the same clip twice in a row (if avoidable).
+
+    When `multicam=True`, switches editorially between simultaneously aligned camera angles
+    on musical bar lines / phrases, favouring shot-scale contrast, balanced camera screen
+    time, and unobstructed frames.
+    """
     rnd = random.Random(seed * 97 + round(hook.start * 1000))
     usable = [c for c in clips if c.status == "ok"]
     if not usable:
@@ -118,11 +222,108 @@ def plan_shots(
     by_id = {c.id: c for c in usable}
     shots: list[Shot] = []
     prev: str | None = None
+    prev_prev: str | None = None
+    same_cam_streak = 0
+    screen_time: dict[str, float] = {}
 
-    for i, (t0, t1) in enumerate(_slots(hook, beats, beats_per_shot)):
+    slots = (
+        _multicam_slots(hook, beats, downbeats, beats_per_shot)
+        if multicam
+        else _slots(hook, beats, beats_per_shot)
+    )
+    stay_synced = lipsync_only or multicam
+
+    for i, (t0, t1) in enumerate(slots):
         length = t1 - t0
         lip = [(c, s) for c in usable if c.lip_sync and (s := _lip_start(c, t0, t1)) is not None]
-        lip = [p for p in lip if _blocked(p[0], p[1], length) == 0] or lip  # sync beats clean
+        clean_lip = [p for p in lip if _blocked(p[0], p[1], length) == 0]
+        lip = clean_lip or lip  # sync beats clean
+
+        if multicam and lip:
+            prev_clip = by_id.get(prev) if prev else None
+            distinct_angles = len({c.id for c, _ in lip})
+            # If only 1 synced camera covers this slot and it already stayed on screen >= 2 slots,
+            # weave in a 1-slot cutaway from another distinct uploaded angle so the edit stays
+            # dynamic, then return cleanly to lip-sync on the next downbeat.
+            if distinct_angles == 1 and lip[0][0].id == prev and same_cam_streak >= 2:
+                others = [
+                    (c, s)
+                    for c in usable
+                    if c.id != prev
+                    and (s := _broll_start(c, length, rnd, True, _shown(shots, c.id))) is not None
+                ]
+                if others:
+                    cut_clip, cut_start = max(
+                        others,
+                        key=lambda pair: _score_multicam_angle(
+                            pair[0],
+                            pair[1],
+                            t0,
+                            length,
+                            prev_clip,
+                            prev_prev,
+                            screen_time,
+                            first_shot,
+                            i,
+                            len(others) + 1,
+                            rnd,
+                        ),
+                    )
+                    shots.append(
+                        Shot(
+                            index=len(shots),
+                            start=round(t0, 3),
+                            end=round(t1, 3),
+                            clip_id=cut_clip.id,
+                            clip_start=round(cut_start, 3),
+                            lip_sync=False,
+                        )
+                    )
+                    screen_time[cut_clip.id] = screen_time.get(cut_clip.id, 0.0) + length
+                    prev_prev = prev
+                    prev = cut_clip.id
+                    same_cam_streak = 1
+                    continue
+
+            clip, start = max(
+                lip,
+                key=lambda pair: _score_multicam_angle(
+                    pair[0],
+                    pair[1],
+                    t0,
+                    length,
+                    prev_clip,
+                    prev_prev,
+                    screen_time,
+                    first_shot,
+                    i,
+                    distinct_angles,
+                    rnd,
+                ),
+            )
+            if clip.id == prev and shots and _continue(shots[-1], by_id[shots[-1].clip_id], t1):
+                screen_time[clip.id] = screen_time.get(clip.id, 0.0) + length
+                same_cam_streak += 1
+                continue
+            shots.append(
+                Shot(
+                    index=len(shots),
+                    start=round(t0, 3),
+                    end=round(t1, 3),
+                    clip_id=clip.id,
+                    clip_start=round(start, 3),
+                    lip_sync=True,
+                )
+            )
+            screen_time[clip.id] = screen_time.get(clip.id, 0.0) + length
+            if clip.id != prev:
+                prev_prev = prev
+                prev = clip.id
+                same_cam_streak = 1
+            else:
+                same_cam_streak += 1
+            continue
+
         broll = [
             (c, s)
             for c in usable
@@ -134,7 +335,7 @@ def plan_shots(
             broll = [p for p in broll if p[0].shot_scale == first_shot] or broll
         pool = (
             lip
-            if lip and (lipsync_only or i == 0 or rnd.random() >= BROLL_CHANCE or not broll)
+            if lip and (stay_synced or i == 0 or rnd.random() >= BROLL_CHANCE or not broll)
             else broll
         )
         if not pool:  # nothing aligned here and no B-roll: reuse a lip clip as B-roll
@@ -153,7 +354,7 @@ def plan_shots(
             log.warning("no clip long enough for slot %.2f-%.2f", t0, t1)
             continue
         fresh = [p for p in pool if p[0].id != prev]
-        if not fresh and not lipsync_only:  # only the previous clip: cut to the other kind instead
+        if not fresh and not stay_synced:  # only the previous clip: cut to the other kind instead
             other = broll if pool is lip else lip
             if any(p[0].id != prev for p in other):
                 pool = other
@@ -173,7 +374,10 @@ def plan_shots(
                 lip_sync=synced,
             )
         )
-        prev = clip.id
+        screen_time[clip.id] = screen_time.get(clip.id, 0.0) + length
+        if clip.id != prev:
+            prev_prev = prev
+            prev = clip.id
     return _merge(shots)
 
 

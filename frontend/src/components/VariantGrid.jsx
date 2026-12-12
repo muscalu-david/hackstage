@@ -2,56 +2,66 @@ import { useMemo, useState } from 'react';
 
 function variantFlags(v) {
   const params = (v.params || '').toLowerCase();
-  const hasLipShot = (v.shots || []).some((s) => s.lip);
+  const shots = v.shots || [];
+  const hasLipShot = shots.some((s) => s.lip);
+  const angleCount = new Set(shots.map((s) => s.clip_id).filter(Boolean)).size;
   return {
+    isMultiCam: params.includes('multi-cam') || angleCount >= 2,
+    angleCount,
     isLipSync: params.includes('lip-sync') || hasLipShot,
-    hasRawAudio: params.includes('mix raw') || params.includes('intro raw'),
-    isRawDrop: params.includes('intro raw'),
+    hasRawAudio: params.includes('mix raw') || params.includes('intro raw') || params.includes('crossfade'),
+    isRawDrop: params.includes('intro raw') || params.includes('crossfade'),
     isCorrected: Boolean(v.corrected),
   };
 }
 
-export default function VariantGrid({ variants, selected, onSelect, onNotify }) {
+export default function VariantGrid({ variants = [], selected, onSelect, onNotify }) {
+  const safeVariants = Array.isArray(variants) ? variants : [];
   const [copiedId, setCopiedId] = useState(null);
   const [langFilter, setLangFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [query, setQuery] = useState('');
 
   const availableLangs = useMemo(
-    () => Array.from(new Set(variants.map((v) => v.lang).filter(Boolean))),
-    [variants]
+    () => Array.from(new Set(safeVariants.map((v) => v?.lang).filter(Boolean))),
+    [safeVariants]
   );
 
   const counts = useMemo(() => {
+    let multicam = 0;
     let lip = 0;
     let rawAudio = 0;
     let corrected = 0;
-    for (const v of variants) {
+    for (const v of safeVariants) {
+      if (!v) continue;
       const f = variantFlags(v);
+      if (f.isMultiCam) multicam += 1;
       if (f.isLipSync) lip += 1;
       if (f.hasRawAudio) rawAudio += 1;
       if (f.isCorrected) corrected += 1;
     }
-    return { lip, rawAudio, corrected };
-  }, [variants]);
+    return { multicam, lip, rawAudio, corrected };
+  }, [safeVariants]);
 
   const effectiveLang = langFilter === 'ALL' || availableLangs.includes(langFilter) ? langFilter : 'ALL';
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return variants.filter((v) => {
+    return safeVariants.filter((v) => {
+      if (!v) return false;
       if (effectiveLang !== 'ALL' && v.lang !== effectiveLang) return false;
       const f = variantFlags(v);
+      if (typeFilter === 'multicam' && !f.isMultiCam) return false;
       if (typeFilter === 'lip' && !f.isLipSync) return false;
       if (typeFilter === 'raw' && !f.hasRawAudio) return false;
       if (typeFilter === 'corrected' && !f.isCorrected) return false;
       if (q) {
-        const hay = `${v.name} ${v.text || ''} ${v.caption || ''} ${v.params || ''}`.toLowerCase();
+        const hay = `${v.name || ''} ${v.text || ''} ${v.caption || ''} ${v.params || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [variants, effectiveLang, typeFilter, query]);
+  }, [safeVariants, effectiveLang, typeFilter, query]);
 
   const hasActiveFilter = effectiveLang !== 'ALL' || typeFilter !== 'ALL' || query.trim() !== '';
 
@@ -106,7 +116,7 @@ export default function VariantGrid({ variants, selected, onSelect, onNotify }) 
             </div>
           )}
 
-          {(counts.lip > 0 || counts.rawAudio > 0 || counts.corrected > 0) && (
+          {(counts.multicam > 0 || counts.lip > 0 || counts.rawAudio > 0 || counts.corrected > 0) && (
             <div className="chips" style={{ gap: 6 }}>
               <button
                 type="button"
@@ -115,6 +125,15 @@ export default function VariantGrid({ variants, selected, onSelect, onNotify }) 
               >
                 Toate
               </button>
+              {counts.multicam > 0 && (
+                <button
+                  type="button"
+                  className={`chip ${typeFilter === 'multicam' ? 'on' : 'subtle'}`}
+                  onClick={() => setTypeFilter('multicam')}
+                >
+                  🎥 Multi-Cam ({counts.multicam})
+                </button>
+              )}
               {counts.lip > 0 && (
                 <button
                   type="button"
@@ -237,11 +256,14 @@ export default function VariantGrid({ variants, selected, onSelect, onNotify }) 
                   )}
                   {isRendering && <span className="chip status-tag">randare…</span>}
                   {isFailed && <span className="chip err status-tag">eșuat</span>}
-                  <div className="ai-tag">AI-assisted edit</div>
+                  {!v.video_url && <div className="ai-tag">AI-assisted edit</div>}
                 </button>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontWeight: 600 }}>{v.name}</span>
+                  {flags.angleCount >= 2 && (
+                    <span className="chip broll">🎥 {flags.angleCount} unghiuri</span>
+                  )}
                   {v.corrected && <span className="chip lip">corectată</span>}
                 </div>
 

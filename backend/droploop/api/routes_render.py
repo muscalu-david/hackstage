@@ -33,6 +33,10 @@ class RenderRequest(BaseModel):
     raw_audio_mix: float = Field(0.0, ge=0.0, le=0.6)
     clip_ids: list[str] | None = None
     pace: Literal["auto", "fast", "balanced", "smooth"] = "auto"
+    multicam: bool = False
+    drop_at: float = Field(2.5, ge=0.2, le=30.0)
+    crossfade: float = Field(0.4, ge=0.05, le=6.0)
+    fade_direction: Literal["raw_to_studio", "studio_to_raw"] = "raw_to_studio"
 
 
 @router.post("/{project_id}/render", response_model=Project, response_model_by_alias=True)
@@ -78,5 +82,22 @@ def render(project_id: str, tasks: BackgroundTasks, body: RenderRequest | None =
         body.raw_audio_mix,
         body.clip_ids,
         body.pace,
+        body.multicam,
+        body.drop_at,
+        body.crossfade,
+        body.fade_direction,
     )
+    return p
+
+
+@router.post("/{project_id}/cancel", response_model=Project, response_model_by_alias=True)
+def cancel_render(project_id: str) -> Project:
+    """Stop an in-progress render job and unlock the project immediately."""
+    p = get_or_404(project_id)
+    pipeline.request_cancel(project_id)
+    if p.status in ("rendering", "analyzing"):
+        p.status = "done" if p.variants else ("analyzed" if p.analysis else "created")
+        p.error = None
+        p.progress.step, p.progress.done, p.progress.total = "", 0, 0
+        storage.save(p)
     return p

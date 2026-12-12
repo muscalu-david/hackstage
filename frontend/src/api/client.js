@@ -86,6 +86,42 @@ function safeMediaUrl(url) {
 }
 
 /**
+ * Finds the best contiguous master timeline interval where >= 2 lip-synced clips overlap.
+ * @param {import('../types.js').Clip[]} clips
+ * @returns {{ start: number, end: number, cameras: number } | null}
+ */
+export function findMulticamWindow(clips = []) {
+  const events = [];
+  for (const c of clips || []) {
+    if (c?.status === 'ok' && c.lip && c.align && c.align.end > c.align.start) {
+      events.push([c.align.start, 1], [c.align.end, -1]);
+    }
+  }
+  if (events.length < 4) return null;
+  events.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const spans = [];
+  let active = 0;
+  for (let i = 0; i < events.length - 1; i += 1) {
+    active += events[i][1];
+    const t0 = events[i][0];
+    const t1 = events[i + 1][0];
+    if (active >= 2 && t1 > t0 + 0.05) {
+      const prev = spans[spans.length - 1];
+      if (prev && Math.abs(prev.end - t0) <= 0.05) {
+        prev.end = t1;
+        prev.cameras = Math.max(prev.cameras, active);
+      } else {
+        spans.push({ start: t0, end: t1, cameras: active });
+      }
+    }
+  }
+  const valid = spans.filter((s) => s.end - s.start >= 2.0);
+  if (!valid.length) return null;
+  valid.sort((a, b) => b.cameras - a.cameras || (b.end - b.start) - (a.end - a.start));
+  return valid[0];
+}
+
+/**
  * Formats seconds as M:SS.
  * @param {number} seconds
  * @returns {string}
@@ -539,6 +575,10 @@ export async function analyzeProject(project, onUpdate, signal) {
  *   rawAudioMix?: number,
  *   clipIds?: string[] | null,
  *   pace?: 'auto' | 'fast' | 'balanced' | 'smooth',
+ *   multicam?: boolean,
+ *   dropAt?: number,
+ *   crossfade?: number,
+ *   fadeDirection?: 'raw_to_studio' | 'studio_to_raw',
  *   vibe?: string,
  *   context?: string,
  * }} opts
@@ -548,7 +588,7 @@ export async function analyzeProject(project, onUpdate, signal) {
 export async function generateVariants(project, opts, signal) {
   if (apiMode === 'mock' || project?.id === 'demo') {
     apiMode = 'mock';
-    return mockGenerateVariants(project, opts);
+    return mockGenerateVariants(project, opts, signal);
   }
   const hook = opts.hookOverride;
   const payload = {
@@ -560,6 +600,10 @@ export async function generateVariants(project, opts, signal) {
     raw_audio_mix: Number(opts.rawAudioMix ?? 0),
     clip_ids: opts.clipIds && opts.clipIds.length > 0 ? opts.clipIds : null,
     pace: opts.pace || 'auto',
+    multicam: Boolean(opts.multicam),
+    drop_at: Number(opts.dropAt ?? 2.5),
+    crossfade: Number(opts.crossfade ?? 0.4),
+    fade_direction: opts.fadeDirection || 'raw_to_studio',
     vibe: opts.vibe || 'auto',
     context: (opts.context || '').trim(),
     hook: hook ? { id: hook.id ?? null, start: hook.start, end: hook.end } : null,
@@ -567,15 +611,31 @@ export async function generateVariants(project, opts, signal) {
   try {
     await postJson(`/api/projects/${encodeURIComponent(project.id)}/render`, payload, signal);
   } catch (err) {
+    if (err?.name === 'AbortError') throw err;
     if (isNetworkOrProxyError(err)) {
       apiMode = 'mock';
-      return mockGenerateVariants(project, opts);
+      return mockGenerateVariants(project, opts, signal);
     }
     throw err;
   }
   correctedBySource.clear();
   const latest = await waitForJob(project.id, 'Randarea a eșuat pe server.', undefined, signal);
   return latest.variants;
+}
+
+/**
+ * Cancels an in-progress render job on the backend and unlocks the project immediately.
+ * @param {string} projectId
+ * @returns {Promise<import('../types.js').Project | null>}
+ */
+export async function cancelRender(projectId) {
+  if (apiMode === 'mock' || !projectId || projectId === 'demo') return null;
+  try {
+    const raw = await postJson(`/api/projects/${encodeURIComponent(projectId)}/cancel`, {});
+    return normalizeProject(raw);
+  } catch {
+    return null;
+  }
 }
 
 /**
