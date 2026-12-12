@@ -29,7 +29,7 @@ def gemini_api_key() -> SecretStr:
     return SecretStr(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "")
 
 
-GEMINI_DEFAULT_MODEL = "gemini-2.5-flash"
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"  # 2.5-flash: 404 for new keys since Dec 2026
 
 
 def gemini_model() -> str:
@@ -47,7 +47,6 @@ HOP_LENGTH = 512  # ~23 ms per feature frame at 22050 Hz
 # alignment
 ALIGN_MIN_CONFIDENCE = 0.6  # below this a clip is B-roll (no lip-sync)
 ALIGN_BEATS_PER_SEGMENT = 2  # clips are aligned in pieces of this many beats
-ALIGN_SEARCH_WINDOW = 3.0  # seconds around the expected master position
 
 # hooks
 HOOK_TARGET_SECONDS = 15.0

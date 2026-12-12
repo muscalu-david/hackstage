@@ -1,90 +1,90 @@
 """Where does each piece of a live clip sit on the studio master?
 
-Live tempo drifts, so one alignment for a whole clip is wrong after a few seconds. Instead:
-1. anchor: the clip's first seconds are matched against the whole master (subsequence DTW
-   on chroma CENS) to get a rough offset;
-2. the clip is cut into segments of ALIGN_BEATS_PER_SEGMENT beats, and each segment is
-   matched only in a small window around where the previous one landed, so the alignment
-   follows the drift.
+Phone audio is far from the master (room, crowd, compression), so features are timbre and
+rhythm (MFCC + onset strength, z-scored per file), compared by cross-correlation:
 
-Confidence needs two things: a low match cost, and a tonal segment. Noise (crowd, talking)
-has flat chroma that half-matches anything, so cost alone can't reject it.
+1. vote: 4 s windows of the clip are each matched against the whole master; the offset
+   (master time - clip time) with the most summed support from all windows is the anchor.
+2. refine: the clip is cut into ALIGN_BEATS_PER_SEGMENT-beat segments, each searched only
+   +-REFINE_WINDOW around where the previous good one landed, so live tempo drift is
+   followed instead of stretching one offset over the whole clip.
+
+Confidence comes from the Pearson correlation of the segment with the master at the
+found position. Calibrated on a real phone clip (match r 0.3-0.7, wrong positions
+p99 0.27) and the synthetic songs in tests/conftest.py.
 """
 
 import logging
 
 import librosa
 import numpy as np
+from scipy.ndimage import maximum_filter1d
+from scipy.signal import fftconvolve
 
-from droploop.config import (
-    ALIGN_BEATS_PER_SEGMENT,
-    ALIGN_MIN_CONFIDENCE,
-    ALIGN_SEARCH_WINDOW,
-    HOP_LENGTH,
-)
+from droploop.config import ALIGN_BEATS_PER_SEGMENT, ALIGN_MIN_CONFIDENCE, HOP_LENGTH
 from droploop.models import Clip, ClipAlignment
 
 log = logging.getLogger(__name__)
 
-ANCHOR_SECONDS = 8.0
-CENS_SMOOTH = 9  # frames (~0.2s); librosa's default 41 (~1s) blurs a 1-beat segment away
-ONSET_WEIGHT = 0.5  # chroma can't tell where in a held chord we are; note attacks can
-PRIOR = 0.05  # cost added per search-window of distance from the expected position
-# Calibrated on synthetic songs (tests/conftest.py): a real match costs <= 0.06 even at 0 dB
-# SNR, noise >= 0.11; chroma peak share is >= 0.16 for music, ~0.09 for noise.
-# Re-check on the organizers' real clips.
-COST_SCALE = 0.2
-TONAL_FLOOR, TONAL_FULL = 0.10, 0.16
+N_MFCC = 20  # coefficient 0 (loudness) is dropped: phone gain says nothing about position
+VOTE_SECONDS = 4.0
+VOTE_STEP_SECONDS = 1.0
+VOTE_AGREE_SECONDS = 0.3  # offsets this close count as the same (allows some drift)
+REFINE_WINDOW = 0.3  # seconds searched around the expected position, per segment
+MIN_SEGMENT_SECONDS = 0.5
+R_NONE, R_FULL = 0.2, 0.45  # correlation -> confidence 0..1 (0.6 conf = r 0.35)
 
 
-def chroma(y: np.ndarray, sr: int) -> np.ndarray:
-    """Alignment features, 13 x frames: chroma CENS (which notes) + onset strength (when
-    notes start). Compute once for the master and pass it to align_clip."""
-    c = librosa.feature.chroma_cens(y=y, sr=sr, hop_length=HOP_LENGTH, win_len_smooth=CENS_SMOOTH)
-    onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP_LENGTH)
-    n = min(c.shape[1], len(onset))
-    scale = np.percentile(onset[:n], 95) if n else 0.0
-    onset = np.clip(onset[:n] / scale, 0, 1) if scale > 0 else onset[:n]
-    return np.vstack([c[:, :n], ONSET_WEIGHT * onset[None, :]])
+def features(y: np.ndarray, sr: int) -> np.ndarray:
+    """Alignment features, (N_MFCC - 1 + 1) x frames, each row z-scored over the file.
+    Compute once for the master and pass it to align_clip."""
+    mfcc = librosa.feature.mfcc(y=y, sr=sr, hop_length=HOP_LENGTH, n_mfcc=N_MFCC)[1:]
+    onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP_LENGTH)[None, :]
+    n = min(mfcc.shape[1], onset.shape[1])
+    f = np.vstack([mfcc[:, :n], onset[:, :n]])
+    f = (f - f.mean(axis=1, keepdims=True)) / (f.std(axis=1, keepdims=True) + 1e-9)
+    return f.astype(np.float32)
 
 
-def _match(
-    query: np.ndarray, target: np.ndarray, expect_start: int | None = None
-) -> tuple[int, float]:
-    """Subsequence DTW of query in target: (target frame where query frame 0 plays, cost).
-
-    The position is the median offset along the warping path: the path's first point
-    slides around on held chords, the median doesn't. Cost is per query frame. With
-    `expect_start`, near-equal matches go to the one nearest the expected position
-    (repeated bars look alike).
-    """
-    d, _, steps = librosa.sequence.dtw(
-        X=query, Y=target, subseq=True, metric="cosine", return_steps=True
-    )
-    m = query.shape[1]
-    ends = d[-1, :] / m
-    pick = ends
-    if expect_start is not None:
-        dist = np.abs(np.arange(len(ends)) - (m - 1) - expect_start)
-        pick = ends + PRIOR * dist / max(1, len(ends))
-    end = int(np.argmin(pick))
-    path = librosa.sequence.dtw_backtracking(steps, subseq=True, start=end)
-    start = int(round(np.median(path[:, 1] - path[:, 0])))
-    return start, float(ends[end])
+def _scores(query: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Mean per-value product of `query` placed at every frame of `target` ('valid')."""
+    total = sum(fftconvolve(target[i], query[i, ::-1], mode="valid") for i in range(len(query)))
+    return np.asarray(total) / query.size
 
 
-def _confidence(cost: float, segment: np.ndarray) -> float:
-    match = np.clip(1.0 - cost / COST_SCALE, 0.0, 1.0)
-    notes = segment[:12].mean(axis=1)
-    peak = notes.max() / notes.sum() if notes.sum() > 0 else 0.0
-    tonal = np.clip((peak - TONAL_FLOOR) / (TONAL_FULL - TONAL_FLOOR), 0.0, 1.0)
-    return float(match * tonal)
+def _pearson(a: np.ndarray, b: np.ndarray) -> float:
+    a, b = a.ravel() - a.mean(), b.ravel() - b.mean()
+    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+    return float(a @ b) / denom if denom > 0 else 0.0
+
+
+def _confidence(r: float) -> float:
+    return float(np.clip((r - R_NONE) / (R_FULL - R_NONE), 0.0, 1.0))
+
+
+def _vote_offset(q: np.ndarray, master: np.ndarray, fps: float) -> int:
+    """Offset in frames (master - clip) with the most total support from all windows.
+
+    Every window adds its whole z-scored match curve (not just its best guess), so when a
+    clip covers a repeated chorus, the choruses tie and the part sung only once decides.
+    Each curve is widened by +-VOTE_AGREE_SECONDS / 2 so slow tempo drift still adds up."""
+    m, n = q.shape[1], master.shape[1]
+    win = min(m, round(VOTE_SECONDS * fps))
+    spread = max(1, round(VOTE_AGREE_SECONDS * fps))
+    total = np.zeros(n + m, dtype=np.float64)  # index = offset + m
+    for s in range(0, m - win + 1, max(1, round(VOTE_STEP_SECONDS * fps))):
+        sc = _scores(q[:, s : s + win], master)
+        z = maximum_filter1d((sc - sc.mean()) / (sc.std() + 1e-9), size=spread)
+        total[m - s : m - s + len(z)] += np.maximum(z, 0.0)
+    off = int(np.argmax(total)) - m
+    log.debug("vote offset %.2fs", off / fps)
+    return off
 
 
 def align_clip(
     clip_y: np.ndarray,
     sr: int,
-    master_chroma: np.ndarray,
+    master_features: np.ndarray,
     bpm: float,
 ) -> list[ClipAlignment]:
     """One ClipAlignment per segment of the clip, in clip order. Empty if the clip is too
@@ -92,29 +92,23 @@ def align_clip(
     if len(clip_y) == 0 or np.max(np.abs(clip_y)) < 1e-4:
         return []
     fps = sr / HOP_LENGTH
-    q = chroma(clip_y, sr)
-    seg = max(4, round(ALIGN_BEATS_PER_SEGMENT * 60.0 / bpm * fps))  # frames per segment
-    if q.shape[1] < seg:
+    q = features(clip_y, sr)
+    seg = max(round(MIN_SEGMENT_SECONDS * fps), round(ALIGN_BEATS_PER_SEGMENT * 60 / bpm * fps))
+    if q.shape[1] < seg or master_features.shape[1] < seg:
         return []
 
-    # 1. rough offset (master frame - clip frame) from the first seconds of the clip
-    a_len = min(q.shape[1], round(ANCHOR_SECONDS * fps))
-    offset, a_cost = _match(q[:, :a_len], master_chroma)
-    log.debug("anchor offset %.2fs conf %.2f", offset / fps, _confidence(a_cost, q[:, :a_len]))
-
-    # 2. each segment in a window around where we expect it
-    win = round(ALIGN_SEARCH_WINDOW * fps)
+    offset = _vote_offset(q, master_features, fps)
+    win = round(REFINE_WINDOW * fps)
     out: list[ClipAlignment] = []
     for c0 in range(0, q.shape[1] - seg + 1, seg):
         expect = c0 + offset
         lo = max(0, expect - win)
-        hi = min(master_chroma.shape[1], expect + seg + win)
+        hi = min(master_features.shape[1], expect + seg + win)
         if hi - lo < seg:
             continue
         segment = q[:, c0 : c0 + seg]
-        s, cost = _match(segment, master_chroma[:, lo:hi], expect_start=expect - lo)
-        conf = _confidence(cost, segment)
-        m0 = max(0, lo + s)
+        m0 = lo + int(np.argmax(_scores(segment, master_features[:, lo:hi])))
+        conf = _confidence(_pearson(segment, master_features[:, m0 : m0 + seg]))
         if conf >= ALIGN_MIN_CONFIDENCE:
             offset = m0 - c0  # follow the drift only on good matches
         out.append(

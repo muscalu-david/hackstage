@@ -14,7 +14,8 @@ import numpy as np
 from pydantic import TypeAdapter
 
 from droploop import storage
-from droploop.audio.align import align_clip, apply_alignments, chroma
+from droploop.audio.align import align_clip, apply_alignments
+from droploop.audio.align import features as align_features
 from droploop.audio.beats import detect_beats, waveform_peaks
 from droploop.audio.hooks import find_hooks
 from droploop.audio.lyrics import transcribe
@@ -96,7 +97,7 @@ def _analyze_master(p: Project, use_lyrics: bool) -> tuple[Analysis, np.ndarray]
     src = folder / p.master.path
     key = file_hash(src)
     cached = cache / f"analysis_{key}{'_lyrics' if use_lyrics else ''}.json"
-    features = cache / f"chroma_{key}.npy"
+    features = cache / f"alignfeat2_{key}.npy"
     if cached.exists() and features.exists():
         log.info("master analysis from cache")
         return Analysis.model_validate_json(cached.read_text("utf-8")), np.load(features)
@@ -115,7 +116,7 @@ def _analyze_master(p: Project, use_lyrics: bool) -> tuple[Analysis, np.ndarray]
         duration=len(y) / SAMPLE_RATE, bpm=round(bpm, 2), beats=beats, downbeats=downbeats,
         peaks=waveform_peaks(y), hooks=hooks, lyrics=lyrics, words=words,
     )  # fmt: skip
-    master_features = chroma(y, SAMPLE_RATE)
+    master_features = align_features(y, SAMPLE_RATE)
     cached.write_text(analysis.model_dump_json(by_alias=True), "utf-8")
     np.save(features, master_features)
     return analysis, master_features
@@ -124,7 +125,7 @@ def _analyze_master(p: Project, use_lyrics: bool) -> tuple[Analysis, np.ndarray]
 def _align(p: Project, clip: Clip, master_key: str, features: np.ndarray, bpm: float) -> Clip:
     cache = storage.cache_dir(p.id)
     src = storage.project_dir(p.id) / clip.file.path
-    cached = cache / f"align_{file_hash(src)}_{master_key}.json"
+    cached = cache / f"align2_{file_hash(src)}_{master_key}.json"
     if cached.exists():
         alignments = _ALIGNMENTS.validate_json(cached.read_text("utf-8"))
     else:

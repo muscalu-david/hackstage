@@ -1,7 +1,7 @@
 import librosa
 import numpy as np
 
-from droploop.audio.align import align_clip, apply_alignments, chroma
+from droploop.audio.align import align_clip, apply_alignments, features
 from droploop.config import ALIGN_MIN_CONFIDENCE, SAMPLE_RATE
 from droploop.models import Clip
 from tests.conftest import BPM
@@ -22,7 +22,7 @@ def test_live_clip_lands_where_it_was_cut(song: np.ndarray) -> None:
     start, rate = 40.0, 1.02  # live tempo 2% faster than the studio master
     clip_y = _live_version(song, start, seconds=12.0, rate=rate, snr_db=10)
 
-    al = align_clip(clip_y, SR, chroma(song, SR), BPM)
+    al = align_clip(clip_y, SR, features(song, SR), BPM)
     assert len(al) >= 8
     good = [a for a in al if a.confidence >= ALIGN_MIN_CONFIDENCE]
     assert len(good) >= 0.7 * len(al)
@@ -38,10 +38,10 @@ def test_live_clip_lands_where_it_was_cut(song: np.ndarray) -> None:
 
 def test_noise_only_clip_is_broll(song: np.ndarray) -> None:
     crowd = np.random.default_rng(2).normal(size=8 * SR).astype(np.float32) * 0.3
-    al = align_clip(crowd, SR, chroma(song, SR), BPM)
+    al = align_clip(crowd, SR, features(song, SR), BPM)
     clip = apply_alignments(Clip(id="c2", name="crowd.mp4"), al)
     assert not clip.lip_sync
 
 
 def test_silent_clip_has_no_alignment(song: np.ndarray) -> None:
-    assert align_clip(np.zeros(5 * SR, dtype=np.float32), SR, chroma(song, SR), BPM) == []
+    assert align_clip(np.zeros(5 * SR, dtype=np.float32), SR, features(song, SR), BPM) == []

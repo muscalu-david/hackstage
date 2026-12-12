@@ -143,6 +143,8 @@ def _ask_gemini[T: BaseModel](
                 response_mime_type="application/json",
                 response_json_schema=schema.model_json_schema(),
                 max_output_tokens=MAX_TOKENS,
+                # no tools are passed; this also silences the "AFC is enabled" log line
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             ),
         )
     except errors.ClientError as e:  # 4xx: bad key, unknown model, bad request
