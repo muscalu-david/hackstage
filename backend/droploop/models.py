@@ -101,6 +101,9 @@ class Clip(BaseModel):
     master_span: tuple[float, float] | None = None  # (start, end) covered on the master
     # (start, end) seconds of the clip where a hand/arm/finger right at the lens hides the view
     obstructed: list[tuple[float, float]] = []
+    # (x, y, w, h) fractions of the frame to keep (the stage, without foreground heads/hands);
+    # the renderer crops to it, then scales to 9:16. None = the renderer's default punch-in.
+    framing: tuple[float, float, float, float] | None = None
 
 
 # --- editing (edit/) and rendering (render/) ------------------------------------------

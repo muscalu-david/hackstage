@@ -62,3 +62,31 @@ def test_short_broll_clip_is_not_looped() -> None:
             for a2, b2 in parts[k + 1 :]
         )
         assert overlap <= 0.25 * shown, (seed, parts)
+
+
+def test_framing_box_is_9_16_and_inside_frame() -> None:
+    from droploop.ingest.obstruction import Box, framing_box
+
+    for box in (None, Box(x=0.1, y=0.05, w=0.8, h=0.6), Box(x=0.9, y=0.9, w=0.5, h=0.5)):
+        for wd, ht in ((576, 1024), (1920, 1080)):
+            x, y, w, h = framing_box(box, wd, ht)
+            assert 0 <= x and 0 <= y and x + w <= 1.0001 and y + h <= 1.0001
+            assert abs((w * wd) / (h * ht) - 9 / 16) < 0.02
+            assert h >= 0.54 or w >= 0.99  # at most ~1.8x zoom
+
+
+def test_framing_leaves_bottom_foreground_out() -> None:
+    from droploop.ingest.obstruction import Box, framing_box
+
+    # performers on stage between 35% and 50% of the frame height, crowd below
+    x, y, w, h = framing_box(Box(x=0.3, y=0.35, w=0.4, h=0.15), 576, 1024)
+    assert y + h <= 0.57  # cut just under their feet
+    assert y <= 0.31  # their heads stay in
+    assert abs(x + w / 2 - 0.5) < 0.01  # centred on them
+
+
+def test_stage_boxes_on_1000_scale_are_rescaled() -> None:
+    from droploop.ingest.obstruction import Box, _median_box
+
+    m = _median_box([Box(x=300, y=600, w=400, h=150), Box(x=320, y=610, w=380, h=140)])
+    assert m is not None and 0.29 < m.x < 0.33 and 0.59 < m.y < 0.62 and m.y + m.h < 0.8

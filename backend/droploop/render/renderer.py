@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 
 from droploop.config import AI_LABEL, EXPORT_SIZE, FPS, PREVIEW_SIZE
+from droploop.ingest.obstruction import framing_box
 from droploop.ingest.probe import has_audio
 from droploop.models import Clip, Variant
 from droploop.render.ffmpeg import run_ffmpeg
@@ -37,6 +38,18 @@ def _drawtext(textfile: Path, size: int, y: str, alpha: float = 1.0) -> str:
         f":line_spacing={size // 4}:text_align=center"
         f":x=(w-text_w)/2:y={y}"
     )
+
+
+def _framing_crop(clip: Clip) -> str:
+    """ffmpeg crop that keeps the clip's framing window (leaves foreground heads and hands
+    out). Expressed in iw/ih, so it holds after ffmpeg's auto-rotation."""
+    box = clip.framing
+    if box is None and clip.file and clip.file.width and clip.file.height:
+        box = framing_box(None, clip.file.width, clip.file.height)
+    if box is None or tuple(box) == (0.0, 0.0, 1.0, 1.0):
+        return ""
+    x, y, bw, bh = box
+    return f"crop=trunc(iw*{bw}/2)*2:trunc(ih*{bh}/2)*2:iw*{x}:ih*{y},"
 
 
 def _audio_chains(
@@ -172,7 +185,8 @@ def render_variant(
         args += ["-ss", f"{shot.clip_start:.3f}", "-t", f"{length + 0.5:.3f}"]
         args += ["-i", str(clip_path)]
         chains.append(
-            f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+            f"[{k}:v]{_framing_crop(clip)}scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},"
             f"setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={length + 1:.3f},"
             f"trim=end_frame={frames},setpts=PTS-STARTPTS[v{k}]"
         )

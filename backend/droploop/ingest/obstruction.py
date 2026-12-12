@@ -5,6 +5,9 @@ Frames are sampled every 1/SAMPLE_FPS s and sent to the LLM as one grid of numbe
 mistook red/orange stage lights for skin. An answer that marks most of the clip is a
 misreading and is ignored. The planner prefers unblocked footage; it never gives up
 lip-sync for it.
+
+Framing: a second call gets the performers' box on 3 whole frames; the crop's bottom edge
+goes just under their feet, so the heads and hands of the crowd in front are cut off.
 """
 
 import logging
@@ -29,10 +32,96 @@ CELL_W = 150
 FONT = "C\\:/Windows/Fonts/arialbd.ttf"
 PAD = 0.25  # extra seconds around each blocked frame: hands enter between two samples
 MAX_BLOCKED_SHARE = 0.4  # more than this of the frames "blocked" = the LLM misread the grid
+OUT_ASPECT = 9 / 16
+MIN_KEEP = 0.55  # never zoom in more than ~1.8x: phone footage gets soft
+FEET_MARGIN = 0.06  # frame height kept below the performers' feet
+HEAD_MARGIN = 0.04  # and above their heads
+STAGE_SAMPLES = (0.25, 0.5, 0.75)  # where in the clip the stage is located
+FULL_FRAME_KINDS = ("crowd", "backstage")  # not cropped to the stage
+# without the LLM: centre (x, y) and height share. Shifted up, since the crowd's heads are
+# at the bottom of concert phone footage.
+DEFAULT_FRAMING = (0.5, 0.40, 0.72)
+
+
+class Box(BaseModel):
+    x: float
+    y: float
+    w: float
+    h: float
 
 
 class Obstructions(BaseModel):
     blocked_frames: list[int] = Field(description="numbers of the blocked frames")
+
+
+class StageBoxes(BaseModel):
+    boxes: list[Box] = Field(description="one box around the performers per frame, in order")
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return min(max(v, lo), hi)
+
+
+def framing_box(
+    performers: Box | None, width: int, height: int, out_aspect: float = OUT_ASPECT
+) -> tuple[float, float, float, float]:
+    """A crop (x, y, w, h fractions of the frame) with the output's aspect ratio.
+
+    The window's bottom edge sits just under the performers' feet, so the heads and hands
+    of the crowd in front fall outside it; it is tall enough for their heads and never
+    under MIN_KEEP of the frame (at most ~1.8x zoom). None = DEFAULT_FRAMING."""
+    frame_aspect = width / height
+    cx, cy, size = DEFAULT_FRAMING
+    top = bottom = None
+    if performers is not None:
+        bx, by = _clamp(performers.x, 0, 1), _clamp(performers.y, 0, 1)
+        bw, bh = _clamp(performers.w, 0, 1 - bx), _clamp(performers.h, 0, 1 - by)
+        if bw > 0.02 and bh > 0.02:
+            cx = bx + bw / 2
+            top, bottom = by - HEAD_MARGIN, min(1.0, by + bh + FEET_MARGIN)
+            size = bottom - top
+    h = _clamp(size, MIN_KEEP, 1.0)
+    w = h * out_aspect / frame_aspect
+    if w > 1.0:  # source narrower than the output: limited by width
+        w, h = 1.0, frame_aspect / out_aspect
+    y = bottom - h if bottom is not None else cy - h / 2
+    x = _clamp(cx - w / 2, 0.0, 1.0 - w)
+    y = _clamp(y, 0.0, 1.0 - h)
+    return (round(x, 4), round(y, 4), round(w, 4), round(h, 4))
+
+
+def _median_box(boxes: list[Box]) -> Box | None:
+    """Middle value of each edge over the sampled frames (one bad answer does not move it).
+    Gemini often answers on its native 0..1000 scale instead of fractions: rescaled."""
+    if any(max(b.x, b.y, b.w, b.h) > 1.5 for b in boxes):
+        boxes = [Box(x=b.x / 1000, y=b.y / 1000, w=b.w / 1000, h=b.h / 1000) for b in boxes]
+    good = [b for b in boxes if b.w > 0.02 and b.h > 0.02]
+    if not good:
+        return None
+
+    def med(vals: list[float]) -> float:
+        vals = sorted(vals)
+        return vals[len(vals) // 2]
+
+    left, top = med([b.x for b in good]), med([b.y for b in good])
+    right, bottom = med([b.x + b.w for b in good]), med([b.y + b.h for b in good])
+    return Box(x=left, y=top, w=max(0.0, right - left), h=max(0.0, bottom - top))
+
+
+def _stage(video: Path, duration: float, tmp: Path) -> Box | None:
+    frames = []
+    for k, at in enumerate(STAGE_SAMPLES):
+        out = tmp / f"stage{k}.jpg"
+        run_ffmpeg(["-ss", f"{at * duration:.3f}", "-i", str(video), "-frames:v", "1", str(out)])
+        frames.append(out)
+    answer = ask(
+        StageBoxes,
+        prompts.STAGE_PROMPT.format(n=len(frames)),
+        system=prompts.STAGE_SYSTEM,
+        images=frames,
+        effort="low",
+    )
+    return _median_box(answer.boxes)
 
 
 def _rate(duration: float) -> float:
@@ -65,9 +154,16 @@ def to_ranges(frames: list[int], rate: float, duration: float) -> list[tuple[flo
 
 
 def find_obstructions(clip: Clip, project_dir: Path, use_llm: bool = True) -> Clip:
-    """Copy of `clip` with `obstructed` set (empty if nothing blocks the view or no LLM)."""
-    if not use_llm or clip.status != "ok" or clip.file is None or clip.file.width is None:
-        return clip.model_copy(update={"obstructed": []})
+    """Copy of `clip` with `obstructed` (seconds with a hand at the lens) and `framing`
+    (crop that leaves out foreground heads/hands) set. Without the LLM: nothing marked,
+    default framing."""
+    if clip.status != "ok" or clip.file is None or not clip.file.width or not clip.file.height:
+        return clip
+    default = clip.model_copy(
+        update={"obstructed": [], "framing": framing_box(None, clip.file.width, clip.file.height)}
+    )
+    if not use_llm:
+        return default
     video = project_dir / clip.file.path
     duration = clip.file.duration or 0.0
     rate = _rate(duration)
@@ -82,9 +178,17 @@ def find_obstructions(clip: Clip, project_dir: Path, use_llm: bool = True) -> Cl
                 images=[grid],
                 effort="low",
             )
+            try:
+                # crowd / backstage clips: the people near the camera are the subject
+                performers = (
+                    None if clip.kind in FULL_FRAME_KINDS else _stage(video, duration, Path(tmp))
+                )
+            except (LLMError, subprocess.CalledProcessError) as e:
+                log.warning("stage check failed for %s (%s); default framing", clip.name, e)
+                performers = None
     except (LLMError, subprocess.CalledProcessError) as e:
-        log.warning("obstruction check failed for %s (%s); nothing marked", clip.name, e)
-        return clip.model_copy(update={"obstructed": []})
+        log.warning("obstruction check failed for %s (%s); default framing", clip.name, e)
+        return default
     frames = sorted({i for i in answer.blocked_frames if 0 <= i < n})
     if len(frames) > MAX_BLOCKED_SHARE * n:
         log.warning(
@@ -92,5 +196,9 @@ def find_obstructions(clip: Clip, project_dir: Path, use_llm: bool = True) -> Cl
         )
         frames = []
     ranges = to_ranges(frames, rate, duration)
-    log.info("%s: view blocked at %s", clip.name, ranges or "nowhere")
-    return clip.model_copy(update={"obstructed": ranges})
+    if clip.kind in FULL_FRAME_KINDS:
+        framing = (0.0, 0.0, 1.0, 1.0)  # only the centre crop to 9:16
+    else:
+        framing = framing_box(performers, clip.file.width, clip.file.height)
+    log.info("%s: view blocked at %s, framing %s", clip.name, ranges or "nowhere", framing)
+    return clip.model_copy(update={"obstructed": ranges, "framing": framing})
