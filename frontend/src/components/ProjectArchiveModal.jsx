@@ -60,11 +60,11 @@ export default function ProjectArchiveModal({
   };
 
   return (
-    <div className="modal-backdrop fade-in" role="dialog" aria-modal="true" aria-label="Arhivă proiecte" onClick={onClose}>
+    <div className="modal-backdrop fade-in" role="dialog" aria-modal="true" aria-label="Proiectele mele" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2 className="h2">Proiecte salvate</h2>
+            <h2 className="h2">Proiectele mele</h2>
             <span className="chip">{projects.length}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -91,7 +91,7 @@ export default function ProjectArchiveModal({
                 {saving ? 'Se salvează…' : 'Salvează draft'}
               </button>
               <button type="button" className="btn small danger" onClick={onDiscardDraft} disabled={busy || saving}>
-                Discard without saving
+                Renunță fără salvare
               </button>
             </div>
           </div>
@@ -186,13 +186,16 @@ export default function ProjectArchiveModal({
                     </button>
                     <button
                       type="button"
-                      className="icon-btn"
+                      className="btn small danger"
                       disabled={busy || saving}
-                      onClick={() => onDeleteProject(p)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteProject(p);
+                      }}
                       aria-label={`Șterge ${p.title}`}
-                      title="Șterge proiectul"
+                      title="Șterge proiectul definitiv"
                     >
-                      ×
+                      Șterge
                     </button>
                   </div>
                 </article>

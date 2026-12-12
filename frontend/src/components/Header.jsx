@@ -139,7 +139,7 @@ export default function Header({
                 className={`btn small ${hasUnsaved ? 'primary' : ''}`}
                 onClick={onSaveDraft}
                 disabled={busy || saving}
-                title="Salvează întregul proiect (audio + videoclipuri + analiză + variante) în Arhivă"
+                title="Salvează întregul proiect (audio + videoclipuri + analiză + variante) în Proiectele mele"
               >
                 {saving ? 'Se salvează…' : hasUnsaved ? 'Salvează draft' : 'Salvat ✓'}
               </button>
@@ -148,9 +148,9 @@ export default function Header({
                 className="btn small danger"
                 onClick={onDiscardDraft}
                 disabled={busy || saving}
-                title="Renunță la draft-ul curent fără a-l salva în Arhivă"
+                title="Renunță la draft-ul curent fără a-l salva"
               >
-                Discard
+                Renunță fără salvare
               </button>
             </>
           )}
@@ -159,16 +159,16 @@ export default function Header({
             type="button"
             className="btn small archive-btn"
             onClick={onOpenArchive}
-            title="Deschide proiectele salvate"
+            title="Deschide lista de proiecte salvate"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M3 7h18M5 7v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 11h6M2 4h20v3H2z" />
             </svg>
-            Arhivă{savedCount > 0 ? ` (${savedCount})` : ''}
+            Proiectele mele{savedCount > 0 ? ` (${savedCount})` : ''}
           </button>
 
           <button type="button" className="btn small" onClick={onSample} disabled={busy}>
-            Sample
+            Load sample
           </button>
         </div>
       </div>

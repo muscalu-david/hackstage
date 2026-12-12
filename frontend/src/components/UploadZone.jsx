@@ -12,15 +12,10 @@ export default function UploadZone({
   stagedMaster,
   stagedClips = [],
   hasDirtyStaged = false,
-  hasUnsaved = false,
-  saving = false,
   progress,
   onFiles,
   onAnalyzeStaged,
   onRemoveStagedClip,
-  onSaveDraft,
-  onDiscardDraft,
-  onSample,
 }) {
   const [over, setOver] = useState(false);
   const input = useRef(null);
@@ -61,40 +56,12 @@ export default function UploadZone({
   return (
     <section id="section-archive" className="panel" style={{ flex: '1 1 360px' }}>
       <div className="panel-head">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <h2 className="h2">Arhivă</h2>
-          {hasAnyArchive && (
-            <span className="chip">
-              {totalClipsCount} {totalClipsCount === 1 ? 'clip' : 'clipuri'}
-              {syncedCount > 0 ? ` · ${syncedCount} lip-sync` : masterName ? ' · 1 master' : ''}
-            </span>
-          )}
-        </div>
+        <h2 className="h2">Arhivă</h2>
         {hasAnyArchive && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {onSaveDraft && (
-              <button
-                type="button"
-                className={`btn small ${hasUnsaved ? 'primary' : ''}`}
-                onClick={onSaveDraft}
-                disabled={!!progress || saving}
-                title="Salvează toate videoclipurile și audio-ul ca proiect în Arhivă"
-              >
-                {saving ? 'Se salvează…' : hasUnsaved ? 'Salvează draft' : 'Salvat ✓'}
-              </button>
-            )}
-            {onDiscardDraft && (
-              <button
-                type="button"
-                className="btn small danger"
-                onClick={onDiscardDraft}
-                disabled={!!progress || saving}
-                title="Renunță fără a salva proiectul curent"
-              >
-                Renunță fără salvare
-              </button>
-            )}
-          </div>
+          <span className="chip">
+            {totalClipsCount} {totalClipsCount === 1 ? 'clip' : 'clipuri'}
+            {syncedCount > 0 ? ` · ${syncedCount} lip-sync` : masterName ? ' · 1 master' : ''}
+          </span>
         )}
       </div>
 
@@ -131,12 +98,6 @@ export default function UploadZone({
           onChange={(e) => take(e.target.files)}
         />
       </div>
-
-      {!hasAnyArchive && (
-        <button type="button" className="btn" onClick={onSample}>
-          sau încarcă proiectul demo
-        </button>
-      )}
 
       {masterName && (
         <div className="box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>

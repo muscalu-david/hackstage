@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../api/client.js';
 
 const FALLBACK_VARIANT = {
@@ -13,49 +13,78 @@ const FALLBACK_VARIANT = {
   shots: [],
 };
 
-export default function InsightsPanel({ project, variants, mode, onCorrected, onInsightsDone }) {
+export default function InsightsPanel({
+  project,
+  variants,
+  mode,
+  savedState,
+  onStateChange,
+  onCorrected,
+  onInsightsDone,
+}) {
   const list = variants.length > 0 ? variants : [FALLBACK_VARIANT];
-  const [variantId, setVariantId] = useState(list[1]?.id || list[0].id);
-  const [shot, setShot] = useState(null);
-  const [metrics, setMetrics] = useState(null);
-  const [diag, setDiag] = useState(null);
+  const variantId =
+    (savedState?.variantId && list.some((v) => v.id === savedState.variantId) && savedState.variantId) ||
+    list[1]?.id ||
+    list[0].id;
+  const shotFile = savedState?.shotFile || null;
+  const shotName = savedState?.shotName || null;
+  const metrics = savedState?.metrics || null;
+  const diag = savedState?.diag || null;
+
   const [error, setError] = useState(null);
-  const [state, setState] = useState('idle'); // idle | reading | done | rendering
+  const [state, setState] = useState(metrics ? 'done' : 'idle'); // idle | reading | done | rendering
   const input = useRef(null);
 
-  // Keep selected variantId valid when variants list changes
-  useEffect(() => {
-    if (!list.some((v) => v.id === variantId)) {
-      setVariantId(list[1]?.id || list[0].id);
-    }
-  }, [variants, variantId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shotUrl = useMemo(() => (shotFile ? URL.createObjectURL(shotFile) : null), [shotFile]);
 
-  // Revoke object URL on unmount
   useEffect(() => {
     return () => {
-      if (shot?.url) URL.revokeObjectURL(shot.url);
+      if (shotUrl) URL.revokeObjectURL(shotUrl);
     };
-  }, [shot]);
+  }, [shotUrl]);
+
+  useEffect(() => {
+    if (state !== 'reading' && state !== 'rendering') {
+      setState(metrics ? 'done' : 'idle');
+    }
+  }, [metrics]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const variant = list.find((v) => v.id === variantId) || list[0];
 
+  const emit = (patch) => {
+    onStateChange?.({
+      variantId,
+      shotFile,
+      shotName,
+      metrics,
+      diag,
+      ...patch,
+    });
+  };
+
   async function run(file) {
     if (!variant) return;
-    if (shot?.url) URL.revokeObjectURL(shot.url);
-    setShot(
-      file
-        ? { name: file.name, url: URL.createObjectURL(file) }
-        : { name: 'tiktok_studio_sample.png', url: null }
-    );
-    setMetrics(null);
-    setDiag(null);
+    const nextShotName = file ? file.name : 'tiktok_studio_sample.png';
+    emit({
+      variantId: variant.id,
+      shotFile: file || null,
+      shotName: nextShotName,
+      metrics: null,
+      diag: null,
+    });
     setError(null);
     setState('reading');
 
     try {
       const res = await api.runInsights(project, variant, file);
-      setMetrics(res.metrics);
-      setDiag(res.diagnosis);
+      emit({
+        variantId: variant.id,
+        shotFile: file || null,
+        shotName: nextShotName,
+        metrics: res.metrics,
+        diag: res.diagnosis,
+      });
       setState('done');
       onInsightsDone?.();
     } catch (err) {
@@ -78,11 +107,14 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
     }
   }
 
-  function reset() {
-    if (shot?.url) URL.revokeObjectURL(shot.url);
-    setShot(null);
-    setMetrics(null);
-    setDiag(null);
+  function reset(nextVariantId = variantId) {
+    emit({
+      variantId: nextVariantId,
+      shotFile: null,
+      shotName: null,
+      metrics: null,
+      diag: null,
+    });
     setError(null);
     setState('idle');
     if (input.current) input.current.value = '';
@@ -105,7 +137,7 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
     <section id="section-insights" className="panel fade-in">
       <div className="panel-head">
         <h2 className="h2">Insights din TikTok Studio</h2>
-        <span className="chip">{mode === 'live' ? 'Claude Vision · Live' : 'Demo local'}</span>
+        <span className="chip">{mode === 'live' ? 'AI Vision · Live' : 'Demo local'}</span>
       </div>
 
       {error && <div className="alert-err">{error}</div>}
@@ -118,10 +150,7 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
           <select
             id="vsel"
             value={variantId}
-            onChange={(e) => {
-              setVariantId(e.target.value);
-              reset();
-            }}
+            onChange={(e) => reset(e.target.value)}
             className="select"
           >
             {list.map((v) => (
@@ -149,10 +178,10 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
               if (f) run(f);
             }}
           >
-            {shot ? (
-              shot.url ? (
+            {shotName ? (
+              shotUrl ? (
                 <img
-                  src={shot.url}
+                  src={shotUrl}
                   alt="Screenshot încărcat"
                   style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
                 />
@@ -162,7 +191,7 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
                     Screenshot demo
                   </div>
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {shot.name}
+                    {shotName}
                   </div>
                 </div>
               )
@@ -186,8 +215,8 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
             />
           </div>
 
-          {shot && (
-            <button type="button" className="btn small" onClick={reset}>
+          {shotName && (
+            <button type="button" className="btn small" onClick={() => reset(variantId)}>
               Alt screenshot
             </button>
           )}
@@ -197,7 +226,7 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
           {state === 'reading' && (
             <div className="box" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="spin" />
-              Claude citește screenshot-ul și diagnostichează varianta…
+              AI citește screenshot-ul și diagnostichează varianta…
             </div>
           )}
 
@@ -256,7 +285,7 @@ export default function InsightsPanel({ project, variants, mode, onCorrected, on
         </div>
 
         <div className="box" style={{ flex: '1 1 280px', display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
-          <div className="lbl">Diagnostic · Claude</div>
+          <div className="lbl">Diagnostic · AI</div>
           {state === 'reading' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="spin" /> Se analizează planul de montaj…

@@ -129,8 +129,11 @@ export function rehydrateMediaUrls(project, variants, masterFile, clipFiles) {
 }
 
 function buildRecord(input) {
-  const cleanProject = stripBlobUrls(input.project);
   const cleanVariants = stripVariantBlobUrls(input.variants);
+  const cleanProjectBase = stripBlobUrls(input.project);
+  const cleanProject = cleanProjectBase
+    ? { ...cleanProjectBase, variants: cleanVariants }
+    : null;
   const clipCount = Math.max(cleanProject?.clips?.length || 0, (input.clipFiles || []).length);
   const masterName = cleanProject?.master?.name || input.masterFile?.name || '';
   const title =
@@ -138,6 +141,17 @@ function buildRecord(input) {
     cleanProject?.title ||
     masterName.replace(/\.[^.]+$/, '') ||
     'Proiect fără titlu';
+
+  const ins = input.insightsState || null;
+  const cleanInsightsState = ins
+    ? {
+        variantId: ins.variantId || '',
+        shotName: ins.shotName || null,
+        shotFile: ins.shotFile || null,
+        metrics: ins.metrics || null,
+        diag: ins.diag || null,
+      }
+    : null;
 
   return {
     archiveKey: input.archiveKey,
@@ -156,7 +170,8 @@ function buildRecord(input) {
     manualHook: input.manualHook || null,
     selectedVariantId: input.selectedVariantId || null,
     generatePrefs: input.generatePrefs || null,
-    insightsDone: Boolean(input.insightsDone),
+    insightsDone: Boolean(input.insightsDone || cleanInsightsState?.metrics),
+    insightsState: cleanInsightsState,
     activeStep: input.activeStep ?? 1,
     masterFile: input.masterFile || null,
     clipFiles: Array.isArray(input.clipFiles) ? input.clipFiles : [],
@@ -186,35 +201,62 @@ export function summarizeRecord(r) {
   };
 }
 
+function isEmptySummary(s) {
+  return !s || (s.clipCount === 0 && !s.masterName && !s.hasAnalysis && s.variantCount === 0);
+}
+
 /**
- * Merge local IndexedDB saved projects with backend disk projects (GET /api/projects).
+ * Merge local IndexedDB saved projects with backend disk projects (GET /api/projects),
+ * deduplicating by BOTH archiveKey and liveProjectId so saving never creates duplicates
+ * and skipping empty orphan entries.
  */
 export function mergeProjectSummaries(localList, serverList) {
   const byKey = new Map();
+  const keyByLiveId = new Map();
 
   for (const item of localList || []) {
-    byKey.set(item.archiveKey, summarizeRecord(item));
+    const summary = summarizeRecord(item);
+    if (isEmptySummary(summary)) continue;
+    // If a duplicate local record already points to the same liveProjectId, keep the newer one
+    if (summary.liveProjectId && keyByLiveId.has(summary.liveProjectId)) {
+      const prevKey = keyByLiveId.get(summary.liveProjectId);
+      const prev = byKey.get(prevKey);
+      if ((summary.savedAt || 0) >= (prev?.savedAt || 0)) {
+        byKey.delete(prevKey);
+      } else {
+        continue;
+      }
+    }
+    byKey.set(summary.archiveKey, summary);
+    if (summary.liveProjectId) keyByLiveId.set(summary.liveProjectId, summary.archiveKey);
   }
 
   for (const srv of serverList || []) {
-    const key = `live_${srv.id}`;
-    const existing = byKey.get(key);
-    byKey.set(key, {
-      archiveKey: key,
-      title: srv.title || existing?.title || srv.masterName || srv.id,
+    const existingKey = keyByLiveId.get(srv.id) || `live_${srv.id}`;
+    const existing = byKey.get(existingKey);
+    const mergedKey = existing ? existingKey : `live_${srv.id}`;
+
+    const merged = {
+      archiveKey: mergedKey,
+      title: existing?.title || srv.title || srv.masterName || srv.id,
       isSample: existing?.isSample ?? false,
       savedAt: Math.max(srv.savedAt || 0, existing?.savedAt || 0),
       liveProjectId: srv.id,
       apiMode: 'live',
       source: 'server',
       masterName: srv.masterName || existing?.masterName || '',
-      clipCount: srv.clipCount ?? existing?.clipCount ?? 0,
+      hasMasterFile: Boolean(existing?.hasMasterFile || srv.masterName),
+      storedMediaCount: existing?.storedMediaCount || 0,
+      clipCount: Math.max(srv.clipCount ?? 0, existing?.clipCount ?? 0),
       variantCount: Math.max(srv.variantCount ?? 0, existing?.variantCount ?? 0),
       bpm: srv.bpm ?? existing?.bpm ?? null,
       duration: srv.duration ?? existing?.duration ?? null,
       hasAnalysis: Boolean(srv.hasAnalysis || existing?.hasAnalysis),
       insightsDone: Boolean(existing?.insightsDone),
-    });
+    };
+    if (isEmptySummary(merged)) continue;
+    byKey.set(mergedKey, merged);
+    keyByLiveId.set(srv.id, mergedKey);
   }
 
   return Array.from(byKey.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
@@ -249,13 +291,24 @@ export async function clearArchiveCache() {
 
 /**
  * Save (or update) a complete project snapshot in the multi-project archive history.
+ * If another older record points to the same liveProjectId, remove that duplicate key first.
  */
 export async function saveProjectToHistory(input) {
   if (!input?.archiveKey) return null;
   const record = buildRecord(input);
+  const summary = summarizeRecord(record);
+  if (isEmptySummary(summary)) return null;
   try {
+    if (record.liveProjectId) {
+      const all = (await runTx(PROJECTS_STORE, 'readonly', (store) => store.getAll())) || [];
+      for (const item of all) {
+        if (item.liveProjectId === record.liveProjectId && item.archiveKey !== record.archiveKey) {
+          await runTx(PROJECTS_STORE, 'readwrite', (store) => store.delete(item.archiveKey));
+        }
+      }
+    }
     await runTx(PROJECTS_STORE, 'readwrite', (store) => store.put(record));
-    return summarizeRecord(record);
+    return summary;
   } catch {
     return null;
   }
@@ -308,11 +361,21 @@ export async function loadSavedProject(archiveKey) {
 }
 
 /**
- * Delete a single project from the archive history.
+ * Delete a project from the archive history (matching archiveKey and/or liveProjectId).
  */
-export async function deleteSavedProject(archiveKey) {
+export async function deleteSavedProject(archiveKey, liveProjectId = null) {
   try {
-    await runTx(PROJECTS_STORE, 'readwrite', (store) => store.delete(archiveKey));
+    if (archiveKey) {
+      await runTx(PROJECTS_STORE, 'readwrite', (store) => store.delete(archiveKey));
+    }
+    if (liveProjectId) {
+      const all = (await runTx(PROJECTS_STORE, 'readonly', (store) => store.getAll())) || [];
+      for (const item of all) {
+        if (item.liveProjectId === liveProjectId || item.archiveKey === `live_${liveProjectId}`) {
+          await runTx(PROJECTS_STORE, 'readwrite', (store) => store.delete(item.archiveKey));
+        }
+      }
+    }
   } catch {
     // ignore
   }

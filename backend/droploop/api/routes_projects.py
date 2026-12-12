@@ -47,13 +47,14 @@ def save_upload(upload: UploadFile, dest_dir: Path) -> Path:
 
 
 def sample_files() -> tuple[Path, list[Path]]:
-    """The organizers' material in data/samples/: one audio master + clips/ (or loose videos)."""
-    masters = sorted(p for p in SAMPLES_DIR.glob("*") if p.suffix.lower() in AUDIO_EXTS)
-    clip_dir = SAMPLES_DIR / "clips" if (SAMPLES_DIR / "clips").is_dir() else SAMPLES_DIR
-    clips = sorted(p for p in clip_dir.glob("*") if p.suffix.lower() in VIDEO_EXTS)
+    """Find sample audio master and video clips recursively in data/samples/."""
+    all_files = sorted(p for p in SAMPLES_DIR.rglob("*") if p.is_file())
+    masters = [p for p in all_files if p.suffix.lower() in AUDIO_EXTS]
+    clips = [p for p in all_files if p.suffix.lower() in VIDEO_EXTS]
     if not masters or not clips:
         raise HTTPException(
-            400, "data/samples/ needs an audio master and video clips (in data/samples/clips/)"
+            400,
+            "data/samples/ needs an audio master and video clips (in Video/ or clips/)",
         )
     return masters[0], clips
 
@@ -65,9 +66,17 @@ def create_project(
     sample: Annotated[bool, Form(description="use data/samples/ instead of uploads")] = False,
     title: Annotated[str, Form()] = "",
     project_id: Annotated[str | None, Form()] = None,
+    replace: Annotated[bool, Form(description="update existing project_id in place")] = False,
 ) -> Project:
     """Upload the master and the clips (or `sample=true`). Then call /analyze."""
     pid = project_id or uuid.uuid4().hex[:8]
+    if replace and project_id and storage.exists(pid):
+        existing = storage.load(pid)
+        ensure_idle(existing)
+        if not title:
+            title = existing.title
+        storage.delete(pid)
+
     if sample:
         sample_master, sample_clips = sample_files()
         try:
@@ -86,10 +95,14 @@ def create_project(
         raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    master_path = save_upload(master, storage.input_dir(pid))
-    for c in videos:
-        save_upload(c, storage.clips_dir(pid))
-    return pipeline.register_inputs(p, master_path.name)
+    try:
+        master_path = save_upload(master, storage.input_dir(pid))
+        for c in videos:
+            save_upload(c, storage.clips_dir(pid))
+        return pipeline.register_inputs(p, master_path.name)
+    except Exception:
+        storage.delete(pid)
+        raise
 
 
 class ProjectSummary(BaseModel):
@@ -120,6 +133,8 @@ def list_projects() -> list[ProjectSummary]:
             mtime_ms = (storage.project_dir(pid) / "project.json").stat().st_mtime * 1000
         except Exception:
             log.warning("skipping unreadable project %s", pid)
+            continue
+        if p.master is None and not p.clips and p.analysis is None and not p.variants:
             continue
         master_name = p.master.name if p.master else ""
         summaries.append(
@@ -153,8 +168,7 @@ def rename_project(project_id: str, body: RenameRequest) -> Project:
 
 @router.delete("/{project_id}", status_code=204)
 def delete_project(project_id: str) -> None:
-    p = get_or_404(project_id)
-    ensure_idle(p)
+    get_or_404(project_id)
     storage.delete(project_id)
 
 

@@ -72,7 +72,6 @@ export default function HookTimeline({
   onSelectHook,
   onManualHook,
   onSelectShot,
-  onSample,
   onGoArchive,
 }) {
   const bars = useMemo(() => downsamplePeaks(analysis?.peaks), [analysis?.peaks]);
@@ -218,18 +217,13 @@ export default function HookTimeline({
         <p className="muted" style={{ margin: 0, maxWidth: 440 }}>
           Niciun master analizat încă. Aici apar waveform-ul interactiv cu redare audio, cele 3 hook-uri candidate, clipurile aliniate și planul de shot-uri pe beat.
         </p>
-        <div className="chips" style={{ justifyContent: 'center', marginTop: 4 }}>
-          {onSample && (
-            <button type="button" className="btn primary small" onClick={onSample}>
-              Load sample project
-            </button>
-          )}
-          {onGoArchive && (
+        {onGoArchive && (
+          <div className="chips" style={{ justifyContent: 'center', marginTop: 4 }}>
             <button type="button" className="btn small" onClick={onGoArchive}>
               Mergi la Arhivă
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
     );
   }

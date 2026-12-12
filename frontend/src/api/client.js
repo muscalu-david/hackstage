@@ -54,11 +54,19 @@ let apiMode = 'live'; // 'live' | 'mock'
 const correctedBySource = new Map();
 
 /**
- * Returns whether the last request talked to FastAPI ('live') or fell back to mock data ('mock').
+ * Returns whether the active project talks to FastAPI ('live') or local demo mode ('mock').
  * @returns {'live' | 'mock'}
  */
 export function getApiMode() {
   return apiMode;
+}
+
+/**
+ * Sets active project API mode explicitly (used when opening/restoring a saved project).
+ * @param {'live' | 'mock'} mode
+ */
+export function setApiMode(mode) {
+  apiMode = mode === 'mock' ? 'mock' : 'live';
 }
 
 /**
@@ -336,11 +344,10 @@ function normalizeInsight(insight) {
 export async function listProjects() {
   try {
     const list = await requestJson('/api/projects');
-    apiMode = 'live';
     return Array.isArray(list) ? list : [];
   } catch (err) {
     if (isNetworkOrProxyError(err)) return [];
-    throw err;
+    return [];
   }
 }
 
@@ -356,28 +363,33 @@ export async function renameProject(projectId, title) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title }),
     });
-    apiMode = 'live';
     return normalizeProject(data);
   } catch (err) {
     if (isNetworkOrProxyError(err)) return null;
-    throw err;
+    return null;
   }
 }
 
 /**
  * Deletes a backend project folder from disk (DELETE /api/projects/{id}).
  * @param {string} projectId
+ * @returns {Promise<{ ok: boolean, error?: string }>}
  */
 export async function deleteProject(projectId) {
   try {
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 404) {
-      throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    if (res.ok || res.status === 404) return { ok: true };
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      detail = body?.detail || detail;
+    } catch {
+      // ignore non-json error
     }
-    return true;
+    return { ok: false, error: detail };
   } catch (err) {
-    if (isNetworkOrProxyError(err)) return false;
-    throw err;
+    if (isNetworkOrProxyError(err)) return { ok: true };
+    return { ok: false, error: err?.message || 'Eroare la ștergere' };
   }
 }
 
@@ -433,11 +445,17 @@ async function waitForJob(projectId, failMessage, onUpdate, signal) {
 /**
  * Creates a project from uploaded files (one audio master + video clips), or from the
  * organizers' material in data/samples/ when no files are given.
+ * When `projectId` + `replace` are provided, updates that existing project in place.
  * @param {File[] | null} files
+ * @param {{ projectId?: string | null, title?: string, replace?: boolean }} [opts]
  * @returns {Promise<import('../types.js').Project>}
  */
-export async function createProject(files) {
+export async function createProject(files, opts = {}) {
   const form = new FormData();
+  if (opts.projectId) form.append('project_id', opts.projectId);
+  if (opts.title) form.append('title', opts.title);
+  if (opts.replace) form.append('replace', 'true');
+
   if (files && files.length > 0) {
     // by extension first: WhatsApp voice/audio exports are mp3 named .mpeg (browser says video/mpeg)
     const isAudio = (f) =>
@@ -450,14 +468,19 @@ export async function createProject(files) {
     form.append('sample', 'true');
   }
 
+  const isSampleCall = !files || files.length === 0;
   try {
     const data = await requestJson('/api/projects', { method: 'POST', body: form });
     apiMode = 'live';
     return normalizeProject(data);
   } catch (err) {
-    if (isNetworkOrProxyError(err)) {
+    const status = /** @type {{ status?: number }} */ (err)?.status;
+    // Fall back cleanly to local demo engine when backend is offline OR when data/samples/ has no sample videos yet.
+    if (isNetworkOrProxyError(err) || (isSampleCall && status === 400)) {
       apiMode = 'mock';
-      return mockCreateProject(files);
+      const mockProj = mockCreateProject(files);
+      if (opts.title) mockProj.title = opts.title;
+      return mockProj;
     }
     throw err;
   }
@@ -471,7 +494,10 @@ export async function createProject(files) {
  * @returns {Promise<import('../types.js').Project>}
  */
 export async function analyzeProject(project, onUpdate, signal) {
-  if (apiMode === 'mock') return mockAnalyze(project, onUpdate, signal);
+  if (apiMode === 'mock' || project?.id === 'demo') {
+    apiMode = 'mock';
+    return mockAnalyze(project, onUpdate, signal);
+  }
   try {
     await postJson(`/api/projects/${encodeURIComponent(project.id)}/analyze`, {}, signal);
   } catch (err) {
@@ -492,7 +518,10 @@ export async function analyzeProject(project, onUpdate, signal) {
  * @returns {Promise<import('../types.js').Variant[]>}
  */
 export async function generateVariants(project, opts, signal) {
-  if (apiMode === 'mock') return mockGenerateVariants(project, opts);
+  if (apiMode === 'mock' || project?.id === 'demo') {
+    apiMode = 'mock';
+    return mockGenerateVariants(project, opts);
+  }
   const hook = opts.hookOverride;
   const payload = {
     count: opts.count,
@@ -524,7 +553,7 @@ export async function generateVariants(project, opts, signal) {
  * @returns {Promise<{ metrics: import('../types.js').VideoMetrics, diagnosis: import('../types.js').Diagnosis }>}
  */
 export async function runInsights(project, variant, file) {
-  if (apiMode === 'mock' || !project?.id) {
+  if (apiMode === 'mock' || !project?.id || project.id === 'demo') {
     apiMode = 'mock';
     return mockRunInsights(variant, file);
   }
@@ -539,7 +568,8 @@ export async function runInsights(project, variant, file) {
       body: form,
     });
   } catch (err) {
-    if (isNetworkOrProxyError(err)) {
+    const status = /** @type {{ status?: number }} */ (err)?.status;
+    if (isNetworkOrProxyError(err) || (!file && status === 400)) {
       apiMode = 'mock';
       return mockRunInsights(variant, file);
     }
@@ -563,7 +593,7 @@ export async function runInsights(project, variant, file) {
  * @returns {Promise<import('../types.js').Variant>}
  */
 export async function generateCorrectedVariant(project, variant, next, index) {
-  if (apiMode === 'mock' || !project?.id) {
+  if (apiMode === 'mock' || !project?.id || project.id === 'demo') {
     apiMode = 'mock';
     return mockCorrectedVariant(project, variant, next, index);
   }

@@ -16,9 +16,11 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 def sample_screenshot() -> Path:
-    found = sorted(p for p in SAMPLES_DIR.glob("studio*") if p.suffix.lower() in IMAGE_EXTS)
+    found = sorted(
+        p for p in SAMPLES_DIR.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+    )
     if not found:
-        raise HTTPException(400, "no sample screenshot: put data/samples/studio.png")
+        raise HTTPException(400, "no sample screenshot: put an image in data/samples/Images/")
     return found[0]
 
 

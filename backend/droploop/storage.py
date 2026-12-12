@@ -64,10 +64,14 @@ def list_ids() -> list[str]:
 
 
 def delete(project_id: str) -> None:
-    """Remove a project folder from disk."""
+    """Remove a project folder from disk (Windows/OneDrive safe)."""
     folder = project_dir(project_id)
-    if folder.exists():
-        shutil.rmtree(folder)
+    if not folder.exists():
+        return
+    # Remove project.json first so list_ids() drops it immediately even if a media handle is busy.
+    meta = folder / "project.json"
+    meta.unlink(missing_ok=True)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def load(project_id: str) -> Project:
